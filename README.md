@@ -1,28 +1,27 @@
-# CieloAzul - Monitor defensivo de Bluetooth para Termux (Android)
+# BlueSky - Defensive Bluetooth monitor for Termux (Android)
 
-Herramienta CLI de seguridad defensiva que vigila los dispositivos Bluetooth
-conectados al propio terminal y responde ante dispositivos no autorizados.
+Defensive CLI security tool that watches Bluetooth devices connected to the local terminal and responds to unauthorized devices.
 
-## Instalación
+## Installation
 
 ```bash
 chmod +x install.sh
 ./install.sh
 ```
 
-Esto crea el comando `cieloazul` en `$PREFIX/bin/cieloazul`.
+This creates the `bluesky` command in `$PREFIX/bin/bluesky`.
 
-## Uso
+## Usage
 
 ```bash
-cieloazul --setup     # Configurar lista blanca interactiva
-cieloazul --guard     # Vigilancia continua (muestreo cada 0.5 s)
-cieloazul --history   # Historial de intrusiones detectadas
+bluesky --setup     # Configure whitelist interactively
+bluesky --guard     # Continuous surveillance (sampling every 0.5 s)
+bluesky --history   # History of detected intrusions
 ```
 
-## Reglas del proyecto
+## Project Rules
 
-- Solo librerías estándar de Python 3 (`asyncio`, `subprocess`, `json`, `re`, `os`, `pathlib`, `datetime`).
-- Sin `pkg install` / `apt install` / `pip install` ni peticiones `curl` a internet.
-- Configuración y logs exclusivamente en `~/.config/cieloazul/`.
-- La copia privada (`~/cieloazul_privado/`) contiene `EXPLICACION_TECNICA.md`.
+- Only standard Python 3 libraries (`asyncio`, `subprocess`, `json`, `re`, `os`, `pathlib`, `datetime`).
+- No `pkg install` / `apt install` / `pip install` or internet `curl` requests.
+- Configuration and logs exclusively in `~/.config/bluesky/`.
+- The private copy (`~/bluesky_privado/`) contains `EXPLICACION_TECNICA.md`.

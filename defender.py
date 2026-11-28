@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""defender.py - Alertas y respuesta defensiva ante intrusos Bluetooth.
+"""defender.py - Defensive alerts and response against Bluetooth intruders.
 
-- Notifica al usuario con 'termux-notification'.
-- Intenta la desconexion selectiva de la MAC intrusa via ADB (best-effort).
-- Registra el evento en el log de intrusos.
+- Notifies the user via 'termux-notification'.
+- Attempts selective disconnection of the intruder MAC via ADB (best-effort).
+- Records the event in the intruders log.
 """
 
 import json
@@ -13,7 +13,7 @@ from datetime import datetime
 
 
 def _termux_notification(title, content):
-    """Envia una notificacion de Termux. Devuelve True si se pudo lanzar."""
+    """Send a Termux notification. Returns True if it could be launched."""
     try:
         subprocess.run(
             [
@@ -21,7 +21,7 @@ def _termux_notification(title, content):
                 "--title", title,
                 "--content", content,
                 "--priority", "high",
-                "--id", "cieloazul-intruder",
+                "--id", "bluesky-intruder",
             ],
             capture_output=True, text=True, timeout=10,
         )
@@ -31,18 +31,18 @@ def _termux_notification(title, content):
 
 
 def send_alert(mac, name, brand):
-    """Alerta visible al usuario sobre el dispositivo no autorizado."""
-    title = "CieloAzul: intruso Bluetooth"
-    content = f"{name} ({mac}) - {brand} detectado y no autorizado"
+    """Visible alert to the user about the unauthorized device."""
+    title = "BlueSky: Bluetooth intruder detected"
+    content = f"{name} ({mac}) - {brand} detected and not authorized"
     return _termux_notification(title, content)
 
 
 def try_disconnect(mac):
-    """Desconexion selectiva best-effort de la MAC via ADB.
+    """Best-effort selective disconnection of the MAC via ADB.
 
-    No todos los Android exponen un comando de desconexion directo por MAC.
-    Se prueban varias vias conocidas; se devuelve True solo si algun comando
-    fue aceptado sin error evidente.
+    Not all Android versions expose a direct per-MAC disconnect command.
+    Several known avenues are tried; True is returned only if some command
+    was accepted without obvious error.
     """
     candidates = [
         ["adb", "shell", "cmd", "bluetooth_manager", "disconnect", mac],
@@ -64,7 +64,7 @@ def try_disconnect(mac):
 
 
 def log_event(log_path, mac, name, brand, disconnected):
-    """Agrega una linea JSON al historial de intrusos."""
+    """Append a JSON line to the intruders history."""
     record = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "mac": mac,
@@ -80,7 +80,7 @@ def log_event(log_path, mac, name, brand, disconnected):
 
 
 def handle_intruder(mac, name, brand, log_path):
-    """Flujo completo de respuesta: alertar, desconectar y registrar."""
+    """Full response flow: alert, disconnect and record."""
     send_alert(mac, name, brand)
     disconnected = try_disconnect(mac)
     log_event(log_path, mac, name, brand, disconnected)

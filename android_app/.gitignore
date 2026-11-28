@@ -1,0 +1,21 @@
+# Gradle
+.gradle/
+build/
+**/build/
+
+# Local Android SDK configuration
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+captures/
+
+# Keystore / signing
+*.jks
+*.keystore
+
+# Outputs
+*.apk
+*.aab
+*.ap_

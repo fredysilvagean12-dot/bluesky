@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""CieloAzul - Monitor defensivo de dispositivos Bluetooth para Termux (Android).
+"""BlueSky - Defensive Bluetooth device monitor for Termux (Android).
 
-Herramienta CLI de seguridad defensiva que vigila los dispositivos Bluetooth
-que estan conectados en el propio terminal y responde ante dispositivos que no
-estan en la lista blanca configurada.
+Defensive CLI security tool that watches Bluetooth devices connected on the
+local terminal and responds to devices not on the configured whitelist.
 
-Modulos:
-    scanner.py   : escaneo via 'adb shell dumpsys bluetooth_manager'
-                  con respaldo en 'termux-bluetooth-scan'.
-    defender.py  : alertas via 'termux-notification' y desconexion selectiva via ADB.
-    oui_lookup.py: diccionario OUI offline para identificacion de marcas.
+Modules:
+    scanner.py   : scanning via 'adb shell dumpsys bluetooth_manager'
+                  with fallback to 'termux-bluetooth-scan'.
+    defender.py  : alerts via 'termux-notification' and selective disconnect via ADB.
+    oui_lookup.py: offline OUI dictionary for brand identification.
 
-Modo de uso:
-    cieloazul --setup     Configurar lista blanca de dispositivos confiables.
-    cieloazul --guard     Vigilancia continua (muestreo cada 0.5 segundos).
-    cieloazul --history   Mostrar historial de intrusiones detectadas.
+Usage:
+    bluesky --setup     Configure whitelist of trusted devices.
+    bluesky --guard     Continuous surveillance (sampling every 0.5 seconds).
+    bluesky --history   Show intrusion history detected.
 """
 
 import asyncio
@@ -29,11 +28,11 @@ import defender
 import oui_lookup
 import scanner
 
-CONFIG_DIR = Path.home() / ".config" / "cieloazul"
+CONFIG_DIR = Path.home() / ".config" / "bluesky"
 WHITELIST_PATH = CONFIG_DIR / "whitelist.json"
 LOG_PATH = CONFIG_DIR / "intruders.log"
 
-GUARD_INTERVAL = 0.5  # segundos entre muestreas
+GUARD_INTERVAL = 0.5  # seconds between samples
 
 
 def ensure_config_dir():
@@ -44,7 +43,7 @@ def ensure_config_dir():
 
 
 def load_whitelist():
-    """Carga la lista blanca de dispositivos confiables."""
+    """Load the whitelist of trusted devices."""
     if not WHITELIST_PATH.exists():
         return {}
     try:
@@ -60,7 +59,7 @@ def load_whitelist():
 
 
 def save_whitelist(devices):
-    """Persiste la lista blanca (exclusivamente en ~/.config/cieloazul/)."""
+    """Persist the whitelist (exclusively under ~/.config/bluesky/)."""
     ensure_config_dir()
     payload = {
         "updated": datetime.now().isoformat(timespec="seconds"),
@@ -86,49 +85,49 @@ def _is_valid_mac(mac):
 
 
 def cmd_setup():
-    """Configura la lista blanca interactiva de dispositivos confiables."""
+    """Configure the interactive whitelist of trusted devices."""
     ensure_config_dir()
     whitelist = load_whitelist()
-    print("[*] Escaneando dispositivos Bluetooth disponibles...")
+    print("[*] Scanning available Bluetooth devices...")
     found = scanner.scan_devices()
     if found:
-        print(f"[*] Detectados {len(found)} dispositivo(s).")
+        print(f"[*] Detected {len(found)} device(s).")
         for dev in found:
             mac = dev.get("mac", "")
-            name = dev.get("name") or "(sin nombre)"
+            name = dev.get("name") or "(no name)"
             brand = oui_lookup.lookup(mac)
             if mac in whitelist:
-                print(f"    [ya en lista] {mac} {name} ({brand})")
+                print(f"    [already listed] {mac} {name} ({brand})")
                 continue
-            answer = input(f"  ¿Autorizar {mac} {name} ({brand})? [s/N]: ").strip().lower()
-            if answer in ("s", "si", "sí", "y", "yes"):
+            answer = input(f"  Authorize {mac} {name} ({brand})? [y/N]: ").strip().lower()
+            if answer in ("y", "yes"):
                 whitelist[mac] = {
                     "name": name,
                     "brand": brand,
                     "added": datetime.now().isoformat(timespec="seconds"),
                 }
     else:
-        print("[!] No se detectaron dispositivos (ADB y termux-bluetooth-scan no respondieron).")
-        print("    Puedes autorizar manualmente un dispositivo por su MAC.")
+        print("[!] No devices detected (ADB and termux-bluetooth-scan did not respond).")
+        print("    You can authorize a device manually by its MAC.")
 
     while True:
-        mac_input = input("Agregar MAC manualmente (vacio para terminar): ").strip()
+        mac_input = input("Add MAC manually (empty to finish): ").strip()
         if not mac_input:
             break
         mac = oui_lookup.normalize_mac(mac_input)
         if not _is_valid_mac(mac_input):
-            print("  [!] Formato de MAC invalido. Ejemplo: AA:BB:CC:DD:EE:FF")
+            print("  [!] Invalid MAC format. Example: AA:BB:CC:DD:EE:FF")
             continue
-        name = input("  Nombre (opcional): ").strip() or "(manual)"
+        name = input("  Name (optional): ").strip() or "(manual)"
         whitelist[mac] = {
             "name": name,
             "brand": oui_lookup.lookup(mac),
             "added": datetime.now().isoformat(timespec="seconds"),
         }
-        print(f"  [+] {mac} agregado a la lista blanca.")
+        print(f"  [+] {mac} added to whitelist.")
 
     save_whitelist(whitelist)
-    print(f"[OK] Lista blanca guardada en {WHITELIST_PATH}")
+    print(f"[OK] Whitelist saved at {WHITELIST_PATH}")
 
 
 async def _guard_loop():
@@ -137,10 +136,10 @@ async def _guard_loop():
     last_mtime = _whitelist_mtime()
     whitelist = load_whitelist()
     if not whitelist:
-        print("[!] Lista blanca vacia. Ejecuta primero: cieloazul --setup")
-        print("    Continuando con vigilancia sobre todo lo desconocido.")
+        print("[!] Whitelist empty. Run first: bluesky --setup")
+        print("    Continuing surveillance over everything unknown.")
 
-    print(f"[*] Vigilancia activa (muestreo cada {GUARD_INTERVAL} s). Ctrl+C para salir.")
+    print(f"[*] Active surveillance (sampling every {GUARD_INTERVAL} s). Ctrl+C to exit.")
 
     while True:
         if _whitelist_mtime() != last_mtime:
@@ -157,7 +156,7 @@ async def _guard_loop():
             mac = dev.get("mac", "")
             if mac and mac in whitelist:
                 continue
-            name = dev.get("name") or "(sin nombre)"
+            name = dev.get("name") or "(no name)"
             brand = oui_lookup.lookup(mac)
             now = datetime.now()
             last_alert = known.get(mac)
@@ -165,29 +164,29 @@ async def _guard_loop():
                 continue
             known[mac] = now
             defender.handle_intruder(mac, name, brand, LOG_PATH)
-            print(f"[!] INTRUSO: {mac} {name} ({brand})")
+            print(f"[!] INTRUDER: {mac} {name} ({brand})")
 
         await asyncio.sleep(GUARD_INTERVAL)
 
 
 def cmd_guard():
-    """Inicia la vigilancia continua via asyncio con intervalo de 0.5 s."""
+    """Start continuous surveillance via asyncio with 0.5 s interval."""
     import subprocess as _sp
     if _sp.run(["sh", "-c", "command -v adb >/dev/null 2>&1"], capture_output=True).returncode != 0:
-        print("[!] 'adb' no esta disponible en PATH. La vigilancia no sera efectiva.")
-    print("[*] Modo vigilancia iniciado.")
+        print("[!] 'adb' is not available in PATH. Surveillance will not be effective.")
+    print("[*] Surveillance mode started.")
     try:
         asyncio.run(_guard_loop())
     except KeyboardInterrupt:
-        print("\n[*] Vigilancia detenida.")
+        print("\n[*] Surveillance stopped.")
 
 
 def cmd_history():
-    """Muestra el historial de intrusiones detectadas."""
+    """Show history of detected intrusions."""
     if not LOG_PATH.exists():
-        print("[*] Sin historial de intrusiones todavia.")
+        print("[*] No intrusion history yet.")
         return
-    print(f"[*] Historial de intrusiones ({LOG_PATH}):\n")
+    print(f"[*] Intrusion history ({LOG_PATH}):\n")
     with LOG_PATH.open("r", encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
@@ -202,14 +201,14 @@ def cmd_history():
             mac = rec.get("mac", "?")
             name = rec.get("name", "?")
             brand = rec.get("brand", "?")
-            state = "desconectado" if rec.get("disconnected") else "alerta"
+            state = "disconnected" if rec.get("disconnected") else "alert"
             print(f"  {ts}  {mac}  {name}  [{brand}]  -> {state}")
 
 
 def main(argv):
     if len(argv) < 2 or argv[1] in ("-h", "--help", "help"):
         print(__doc__)
-        print("Opciones: --setup | --guard | --history")
+        print("Options: --setup | --guard | --history")
         return 0
     cmd = argv[1]
     if cmd == "--setup":
@@ -219,8 +218,8 @@ def main(argv):
     elif cmd == "--history":
         cmd_history()
     else:
-        print(f"[!] Opcion desconocida: {cmd}")
-        print("    Usa: cieloazul --setup | --guard | --history")
+        print(f"[!] Unknown option: {cmd}")
+        print("    Usage: bluesky --setup | --guard | --history")
         return 2
     return 0
 
