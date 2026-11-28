@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Datos locales sensibles (nunca subir al repositorio)
+whitelist.json
+intruders.log
+
+# Copia privada local
+cieloazul_privado/
