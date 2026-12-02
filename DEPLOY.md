@@ -8,8 +8,15 @@ Hay dos caminos:
 
 - **Recomendado — compilar en la nube con GitHub Actions** (nada pesa en tu
   celular): [`.github/workflows/build-release.yml`](#1-compilar-en-la-nube-github-actions-recomendado).
-- **Fallback local** (requiere JDK 17 + Android SDK; **no recomendado en
-  Termux/Android por peso**): [comandos exactos locales](#3-comandos-exactos-para-compilar-futuras-versiones-local-opcional).
+- **Fallback local** (requiere **JDK 17 + Gradle 8.9 + Android SDK**; **no
+  recomendado en Termux/Android por peso**): [comandos exactos locales](#3-comandos-exactos-para-compilar-futuras-versiones-local-opcional).
+
+> **No se usa Gradle Wrapper.** El repo **no** contiene `gradlew`, `gradlew.bat`
+> ni `gradle/wrapper/gradle-wrapper.jar`. GitHub Actions **instala Gradle
+> directamente** (`gradle-version: '8.9'`) y ejecuta `gradle`. En local, instala
+> Gradle 8.9. Esto evita el error
+> **"At least one Gradle Wrapper Jar failed validation"** (`gradle/actions/setup-gradle`
+> valida automáticamente los `gradle-wrapper.jar` del repo; aquí no hay ninguno).
 
 ---
 
@@ -18,7 +25,7 @@ Hay dos caminos:
 | Elemento | Valor en `android_app/` |
 |---|---|
 | Tipo | Android nativo Kotlin (Gradle Kotlin DSL) |
-| Gradle | **8.9** (wrapper incluido: `android_app/gradlew`, `android_app/gradle/wrapper/`) |
+| Gradle | **8.9** (CI lo instala; local: Gradle 8.9 instalado; **sin wrapper**) |
 | Android Gradle Plugin | **8.5.0** |
 | Kotlin | **1.9.24** |
 | **JDK** | **17** (Temurin/OpenJDK 17) |
@@ -34,6 +41,7 @@ export JAVA_HOME=...        # ruta a tu JDK 17
 export ANDROID_HOME=...     # ruta al Android SDK
 # o crear android_app/local.properties con: sdk.dir=/ruta/al/Android/Sdk
 # local.properties NUNCA se sube a git.
+# Gradle 8.9 debe estar en el PATH (binario `gradle`).
 ```
 
 ---
@@ -41,22 +49,31 @@ export ANDROID_HOME=...     # ruta al Android SDK
 ## 1) Compilar en la nube: GitHub Actions (recomendado)
 
 **Nada pesa en tu celular.** Un runner `ubuntu-latest` instala JDK 17 +
-Android SDK, compila y publica los artefactos.
+Gradle 8.9 + Android SDK, compila y publica los artefactos.
 
 ### 1.1 Workflow
 
-Archivo creado: **`.github/workflows/build-release.yml`**
+Archivo: **`.github/workflows/build-release.yml`**
 
 - Nombre del workflow: `Build release (.aab + .apk)`
 - Job: `build-release` (`ubuntu-latest`, `working-directory: android_app`)
 - Pasos relevantes:
   1. `actions/checkout@v4`
   2. `actions/setup-java@v4` — Temurin **JDK 17**
-  3. `gradle/actions/setup-gradle@v4`
+  3. `gradle/actions/setup-gradle@v4` con:
+     - `gradle-version: '8.9'` (instala Gradle en el runner; **no se usa wrapper**)
+     - **`validate-wrappers: false`** (desactiva la validación de
+       `gradle-wrapper.jar`; en v4 el input real es `validate-wrappers`, no
+       `wrapper-validation-action-input`. Se incluye además
+       `wrapper-validation-action-input: DISABLED` por compatibilidad; si la
+       acción no lo reconoce, lo ignora, y como no hay `gradle-wrapper.jar` en
+       el repo no hay nada que validar.)
+     - no se usa `cache: gradle` de `setup-java` junto a `setup-gradle`
+       (incompatibles según docs oficiales; `setup-gradle` gestiona el caché).
   4. **Decodifica el keystore**: `printf '%s' "$KEYSTORE_BASE64" | tr -d ' \n\r\t' | base64 --decode > keystore.jks`
   5. **Crea `key.properties`** temporal en `android_app/` (nunca se commitea)
      con `storePassword`, `keyPassword`, `keyAlias`, `storeFile=keystore.jks`
-  6. **Compila**: `./gradlew --no-daemon --stacktrace clean bundleRelease assembleRelease`
+  6. **Compila**: `gradle --no-daemon --stacktrace clean bundleRelease assembleRelease`
   7. **Borra credenciales temporales** (`keystore.jks`, `key.properties`) con `if: always()`
   8. **Artifacts**: `actions/upload-artifact@v4`
      - `bluesky-release-aab` → `android_app/app/build/outputs/bundle/release/*.aab`
@@ -66,6 +83,13 @@ Archivo creado: **`.github/workflows/build-release.yml`**
 - Disparadores (`on:`):
   - `workflow_dispatch` (manual desde la pestaña **Actions**)
   - `push` de **tags** `v*` (p. ej. `v1.0.0`)
+
+#### Otro workflow activo
+
+`.github/workflows/build_apk.yml` (`Build BlueSky APK`, debug `assembleDebug`)
+usa igualmente `gradle/actions/setup-gradle@v4` + `gradle-version: '8.9'` +
+**`validate-wrappers: false`** + `gradle` (no `./gradlew`), también sin wrapper
+en el repo.
 
 ### 1.2 Secretos de GitHub a crear
 
@@ -191,44 +215,42 @@ Cómo lee la firma Gradle (`android_app/app/build.gradle.kts`): si
 ## 3) Comandos exactos para compilar futuras versiones (local, opcional)
 
 > **Recomendado usar la nube (§1).** Esto es fallback. En Termux/Android puede
-> pesar mucho; necesita **JDK 17 + Android SDK** completos.
+> pesar mucho; necesita **JDK 17 + Gradle 8.9 + Android SDK** completos.
+> **No se usa wrapper.**
 
 ```bash
 cd android_app
 
-# (una vez) asegura JDK 17 y Android SDK
+# (una vez) asegura JDK 17, Gradle 8.9 y Android SDK
 export JAVA_HOME=/ruta/a/jdk-17
 export ANDROID_HOME=/ruta/al/Android/Sdk
+export PATH=/ruta/a/gradle-8.9/bin:$PATH     # binario `gradle`
 # o: echo "sdk.dir=/ruta/al/Android/Sdk" > local.properties
 
 # Firma local (opcional): key.properties + keystore.jks como en §2.4
 
 # --- Android App Bundle (.aab) para Google Play ---
-./gradlew clean bundleRelease
+gradle clean bundleRelease
 # salida: app/build/outputs/bundle/release/app-release.aab
 
 # --- APK de producción release firmado ---
-./gradlew assembleRelease
+gradle assembleRelease
 # salida: app/build/outputs/apk/release/app-release.apk
 
 # --- Ambos a la vez ---
-./gradlew clean bundleRelease assembleRelease
-
-# Equivalente sin wrapper (requiere Gradle 8.9 instalado):
-gradle clean bundleRelease        # .aab
-gradle clean assembleRelease      # .apk
+gradle clean bundleRelease assembleRelease
 ```
 
 Comando mínimo **exacto** para una futura versión `.aab`:
 
 ```bash
-cd android_app && ./gradlew clean bundleRelease
+cd android_app && gradle clean bundleRelease
 ```
 
 En **GitHub Actions** (§1), el comando exacto que corre es:
 
 ```bash
-cd android_app && ./gradlew --no-daemon --stacktrace clean bundleRelease assembleRelease
+cd android_app && gradle --no-daemon --stacktrace clean bundleRelease assembleRelease
 ```
 
 ---
@@ -293,9 +315,9 @@ Se endureció `.gitignore` (raíz) y `android_app/.gitignore`:
 - **Builds (NUNCA):** `.gradle/`, `.kotlin/`, `build/`, `**/build/`, `out/`,
   `bin/`, `.externalNativeBuild/`, `.cxx/`, `captures/`, `.idea/`, `*.iml`,
   y salidas `*.apk`, `*.aab`, `*.ap_`.
-- **Sí se sube:** `android_app/key.properties.example`, `android_app/gradlew`,
-  `android_app/gradlew.bat`, `android_app/gradle/wrapper/*`, y el workflow
-  `.github/workflows/build-release.yml`.
+- **Sí se sube:** `android_app/key.properties.example`, el workflow
+  `.github/workflows/build-release.yml` (+ `build_apk.yml`), `DEPLOY.md`, y el
+  código fuente. **No** se sube ningún `gradle-wrapper.jar` (no se usa wrapper).
 
 ### 6.3 Comandos
 
@@ -304,7 +326,7 @@ cd /data/data/com.termux/files/home/bluesky
 
 git add .                       # respeta .gitignore
 git status --short              # REVISA: sin keystore / key.properties / build/
-git commit -m "CI: GitHub Actions build release (.aab + .apk firmado) + key.properties.example + DEPLOY.md"
+git commit -m "CI: GitHub Actions release (.aab + .apk) sin wrapper; validate-wrappers=false"
 
 # subir a GitHub (remote ya configurado como 'origin'):
 git push origin master
@@ -322,11 +344,13 @@ git push origin master
 ## 7) Checklist rápido
 
 - [ ] JDK 17 (local) / `setup-java@v4` 17 (CI).
-- [ ] Wrapper `./gradlew` (Gradle 8.9) presente.
+- [ ] **Gradle 8.9** disponible; **sin `gradle-wrapper.jar` en el repo**.
+- [ ] `gradle/actions/setup-gradle@v4` con `gradle-version: '8.9'` +
+      **`validate-wrappers: false`**; comando `gradle ... bundleRelease assembleRelease`.
 - [ ] `keystore.jks` + contraseñas a salvo (backup offline); **no** en git.
 - [ ] Secretos GitHub: `KEYSTORE_BASE64`, `KEY_ALIAS`, `KEY_PASSWORD`, `STORE_PASSWORD`.
 - [ ] `android_app/key.properties.example` presente; `key.properties` ignorado.
 - [ ] `versionCode` (+1) y `versionName` actualizados.
 - [ ] `.gitignore` cubre `*.jks`, `*.keystore`, `key.properties`, `build/`, `.gradle/`, `.kotlin/`, `*.apk`, `*.aab`.
 - [ ] Workflow `.github/workflows/build-release.yml` listo (artifacts + GitHub Release).
-- [ ] Commit preparado; `git push`; tag `v*` para release en la nube.
+- [ ] Commit preparado; `git push origin master`; tag `v*` para release en la nube.

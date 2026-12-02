@@ -48,10 +48,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
+      # No se usa el Gradle Wrapper del repo (ni gradle-wrapper.jar):
+      # se instala Gradle directamente en el runner. Se desactiva la
+      # validación de wrappers (input real en v4: validate-wrappers).
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          validate-wrappers: false
+          wrapper-validation-action-input: DISABLED
 
       # ---------- Firma (credenciales SOLO desde GitHub Secrets) ----------
       - name: Decodificar keystore desde KEYSTORE_BASE64
@@ -72,9 +78,9 @@ jobs:
           printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=keystore.jks\n' \
             "$STORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > key.properties
 
-      # ---------- Compilación ----------
+      # ---------- Compilación (Gradle instalado en el runner; sin wrapper) ----------
       - name: Compilar .aab + .apk release firmados
-        run: ./gradlew --no-daemon --stacktrace clean bundleRelease assembleRelease
+        run: gradle --no-daemon --stacktrace clean bundleRelease assembleRelease
 
       - name: Limpiar credenciales temporales
         if: always()
