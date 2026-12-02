@@ -1,0 +1,106 @@
+# Build release de BlueSky: Android App Bundle (.aab) + APK firmado (.apk)
+#
+# Requiere estos GitHub Secrets (Settings > Secrets and variables > Actions):
+#   KEYSTORE_BASE64  -> keystore.jks codificado en Base64 (una sola línea)
+#   KEY_ALIAS        -> alias de la clave dentro del keystore
+#   KEY_PASSWORD     -> contraseña de la clave (key password)
+#   STORE_PASSWORD   -> contraseña del keystore (store password)
+#
+# Disparadores:
+#   - Manual: pestaña Actions > "Build release (.aab + .apk)" > Run workflow
+#   - Automático: push de un tag que empiece por "v" (p. ej. v1.0.0)
+#     En ese caso además publica un GitHub Release con los artefactos.
+#
+# NOTA: sube la versión en android_app/app/build.gradle.kts ANTES de compilar:
+#   versionCode = <entero +1 que la anterior>
+#   versionName = "x.y.z"
+
+name: Build release (.aab + .apk)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write   # necesario para publicar GitHub Releases
+
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-release:
+    name: Compilar .aab + .apk firmados (release)
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: android_app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # ---------- Firma (credenciales SOLO desde GitHub Secrets) ----------
+      - name: Decodificar keystore desde KEYSTORE_BASE64
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \n\r\t' | base64 --decode > keystore.jks
+          test -s keystore.jks || { echo "ERROR: keystore.jks vacío. Revisa el secreto KEYSTORE_BASE64."; exit 1; }
+
+      - name: Crear key.properties (temporal, NO se sube al repo)
+        env:
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+        run: |
+          test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD" && test -n "$STORE_PASSWORD" \
+            || { echo "ERROR: faltan secretos KEY_ALIAS / KEY_PASSWORD / STORE_PASSWORD."; exit 1; }
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=keystore.jks\n' \
+            "$STORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > key.properties
+
+      # ---------- Compilación ----------
+      - name: Compilar .aab + .apk release firmados
+        run: ./gradlew --no-daemon --stacktrace clean bundleRelease assembleRelease
+
+      - name: Limpiar credenciales temporales
+        if: always()
+        run: rm -f keystore.jks key.properties keystore.base64
+
+      # ---------- Artifacts ----------
+      - name: Subir Android App Bundle (.aab) como artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluesky-release-aab
+          path: android_app/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+
+      - name: Subir APK release firmado (.apk) como artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluesky-release-apk
+          path: android_app/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      # ---------- GitHub Releases (solo al publicar un tag v*) ----------
+      - name: Publicar en GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            android_app/app/build/outputs/bundle/release/*.aab
+            android_app/app/build/outputs/apk/release/*.apk

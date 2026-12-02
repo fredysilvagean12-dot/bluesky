@@ -1,7 +1,15 @@
-# Gradle
+# Gradle / Kotlin build outputs
 .gradle/
+.gradle
+.kotlin/
 build/
 **/build/
+**/build
+out/
+bin/
+.externalNativeBuild/
+.cxx/
+app/.cxx/
 
 # Local Android SDK configuration
 local.properties
@@ -11,9 +19,17 @@ local.properties
 *.iml
 captures/
 
-# Keystore / signing
+# Keystore / signing  (NUNCA subir credenciales a GitHub)
 *.jks
 *.keystore
+key.properties
+key.properties.*
+!key.properties.example
+keystore.jks
+keystore.base64
+*.p12
+*.pfx
+*.pem
 
 # Outputs
 *.apk

@@ -1,0 +1,22 @@
+# Plantilla para la firma de release (Android App Bundle / APK).
+# Copia este archivo como `key.properties` en esta misma carpeta (android_app/)
+# y rellena tus valores REALES. `key.properties` NUNCA se sube a GitHub.
+#
+# El keystore (.jks / .keystore) tampoco se sube. Guárdalo fuera del repo
+# y haz BACKUP: si lo pierdes no podrás firmar actualizaciones de la app
+# (con Google Play App Signing podrás resetear la clave de subida, pero
+# sin backup ni acceso a la cuenta de Play se pierde la app).
+
+# Contraseña del keystore (STORE_PASSWORD en GitHub Secrets)
+storePassword=
+
+# Contraseña de la clave / alias (KEY_PASSWORD en GitHub Secrets)
+keyPassword=
+
+# Alias de la clave dentro del keystore (KEY_ALIAS en GitHub Secrets)
+keyAlias=
+
+# Ruta al keystore. Relativa a android_app/ (raíz del proyecto Gradle).
+# Ejemplo: keystore.jks  ->  android_app/keystore.jks
+# (En CI se usa una ruta absoluta al keystore decodificado de KEYSTORE_BASE64.)
+storeFile=keystore.jks

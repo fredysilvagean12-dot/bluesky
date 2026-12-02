@@ -8,3 +8,27 @@ intruders.log
 
 # Private local copy
 bluesky_privado/
+# Android signing credentials (NUNCA subir a GitHub)
+*.jks
+*.keystore
+key.properties
+key.properties.*
+!key.properties.example
+keystore.jks
+keystore.base64
+*.p12
+*.pfx
+*.pem
+local.properties
+
+# Android / Gradle build folders
+.gradle/
+.gradle
+.kotlin/
+**/build/
+**/build
+build/
+out/
+bin/
+.externalNativeBuild/
+.cxx/
