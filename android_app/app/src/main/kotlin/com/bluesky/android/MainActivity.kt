@@ -936,38 +936,21 @@ class MainActivity : Activity() {
             content.orientation = LinearLayout.VERTICAL
             content.setPadding(dp(16), dp(16), dp(16), dp(16))
 
-            // Tarjeta de diagnóstico (datos del dispositivo).
-            val card = LinearLayout(this)
-            card.orientation = LinearLayout.VERTICAL
-            card.setPadding(dp(16), dp(16), dp(16), dp(16))
-            card.background = roundedCard(colorCard, colorAccent)
+            // Nombre de la app y versión.
+            val appTitle = TextView(this)
+            appTitle.text = "BlueSky"
+            appTitle.setTextColor(colorAccent)
+            appTitle.textSize = 20f
+            appTitle.setTypeface(Typeface.DEFAULT_BOLD)
+            appTitle.gravity = Gravity.CENTER
+            content.addView(appTitle, lp(marginBottom = 4))
 
-            val cardTitle = TextView(this)
-            cardTitle.text = "Datos del dispositivo"
-            cardTitle.setTextColor(colorAccent)
-            cardTitle.textSize = 18f
-            cardTitle.setTypeface(Typeface.DEFAULT_BOLD)
-            card.addView(cardTitle, lp(marginBottom = 8))
-
-            val versionText = TextView(this)
-            versionText.text = "Versión de Android (Build.VERSION.RELEASE): …"
-            versionText.setTextColor(colorWhite)
-            versionText.textSize = 15f
-            txtAndroidVersion = versionText
-            card.addView(versionText, lp(marginBottom = 4))
-
-            val modelText = TextView(this)
-            modelText.text = "Modelo (Build.MODEL): …"
-            modelText.setTextColor(colorWhite)
-            modelText.textSize = 15f
-            txtDeviceModel = modelText
-            card.addView(modelText, lp(marginBottom = 12))
-
-            val shareBtn = styledButton("Compartir Diagnóstico")
-            shareBtn.setOnClickListener { shareDiagnostic() }
-            card.addView(shareBtn, lp())
-
-            content.addView(card)
+            val appVersion = TextView(this)
+            appVersion.text = "Versión v1.0"
+            appVersion.setTextColor(colorMuted)
+            appVersion.textSize = 15f
+            appVersion.gravity = Gravity.CENTER
+            content.addView(appVersion, lp(marginBottom = 16))
 
             // Texto de privacidad con enlace.
             val msg = TextView(this)
