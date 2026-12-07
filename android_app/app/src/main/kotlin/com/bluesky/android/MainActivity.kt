@@ -508,7 +508,11 @@ class MainActivity : Activity() {
                 unbindBtn.setPadding(dp(8), dp(4), dp(8), dp(4))
                 unbindBtn.setOnClickListener {
                     try {
-                        val removed = try { device.removeBond() } catch (t: Throwable) { false }
+                        val removed = try {
+                            val m = BluetoothDevice::class.java.getMethod("removeBond")
+                            m.isAccessible = true
+                            m.invoke(device) as? Boolean == true
+                        } catch (t: Throwable) { false }
                         setWhitelisted(address, false)
                         toast(
                             if (removed) "Dispositivo desvinculado: $name"
