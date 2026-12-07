@@ -450,7 +450,7 @@ class MainActivity : Activity() {
 
             val devices = safeBondedDevices()
             if (devices.isEmpty()) {
-                addNoteTo(container, "No hay dispositivos vinculados (bondedDevices vacío).")
+                addNoteTo(container, "No hay dispositivos vinculados.")
                 txtBondedStatus?.text = "0 dispositivos vinculados."
                 refreshBondedButton?.visibility = View.VISIBLE
                 return
