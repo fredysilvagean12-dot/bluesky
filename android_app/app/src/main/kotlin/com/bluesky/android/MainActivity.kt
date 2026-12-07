@@ -649,12 +649,12 @@ class MainActivity : Activity() {
         val column = LinearLayout(this)
         column.orientation = LinearLayout.VERTICAL
         column.setBackgroundColor(colorBg)
-        column.setPadding(dp(16), dp(16), dp(16), dp(24))
+        column.setPadding(dp(16), dp(16), dp(16), dp(64))
 
         // Respetar márgenes del sistema (barra de estado / muesca) para la barra superior.
         try {
             scroll.setOnApplyWindowInsetsListener { _, insets ->
-                column.setPadding(dp(16), insets.systemWindowInsetTop, dp(16), dp(24))
+                column.setPadding(dp(16), insets.systemWindowInsetTop, dp(16), dp(64))
                 insets
             }
         } catch (t: Throwable) {}
@@ -704,48 +704,11 @@ class MainActivity : Activity() {
         column.addView(topBar, lp(marginBottom = 12))
 
         val subtitle = TextView(this)
-        subtitle.text = "Escudo defensivo Bluetooth • com.bluesky.android"
+        subtitle.text = "Escudo defensivo Bluetooth"
         subtitle.setTextColor(colorWhite)
         subtitle.textSize = 14f
         subtitle.gravity = Gravity.CENTER
         column.addView(subtitle, lp(marginBottom = 16))
-
-        // ---- Tarjeta con Build.VERSION.RELEASE + Build.MODEL -------------
-        column.addView(sectionHeader("Diagnóstico del dispositivo"), lp(marginTop = 8))
-
-        val card = LinearLayout(this)
-        card.orientation = LinearLayout.VERTICAL
-        card.setPadding(dp(16), dp(16), dp(16), dp(16))
-        card.background = roundedCard(colorCard, colorAccent)
-
-        val cardTitle = TextView(this)
-        cardTitle.text = "Datos del dispositivo"
-        cardTitle.setTextColor(colorAccent)
-        cardTitle.textSize = 18f
-        cardTitle.setTypeface(Typeface.DEFAULT_BOLD)
-        card.addView(cardTitle, lp(marginBottom = 8))
-
-        val versionText = TextView(this)
-        versionText.text = "Versión de Android (Build.VERSION.RELEASE): …"
-        versionText.setTextColor(colorWhite)
-        versionText.textSize = 15f
-        txtAndroidVersion = versionText
-        card.addView(versionText, lp(marginBottom = 4))
-
-        val modelText = TextView(this)
-        modelText.text = "Modelo (Build.MODEL): …"
-        modelText.setTextColor(colorWhite)
-        modelText.textSize = 15f
-        txtDeviceModel = modelText
-        card.addView(modelText, lp(marginBottom = 12))
-
-        // Botón Compartir Diagnóstico (exactamente ese texto)
-        val shareBtn = styledButton("Compartir Diagnóstico")
-        shareBtn.setOnClickListener { shareDiagnostic() }
-        shareButton = shareBtn
-        card.addView(shareBtn, lp())
-
-        column.addView(card, lp(marginTop = 8, marginBottom = 8))
 
         // ---- Interruptor grande: activar escudo BlueSky ------------------
         column.addView(sectionHeader("Escudo BlueSky"), lp(marginTop = 12))
@@ -967,6 +930,46 @@ class MainActivity : Activity() {
             if (isFinishing) return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && isDestroyed) return
             val url = PRIVACY_URL
+
+            // Contenido del diálogo: tarjeta de diagnóstico + texto de privacidad.
+            val content = LinearLayout(this)
+            content.orientation = LinearLayout.VERTICAL
+            content.setPadding(dp(16), dp(16), dp(16), dp(16))
+
+            // Tarjeta de diagnóstico (datos del dispositivo).
+            val card = LinearLayout(this)
+            card.orientation = LinearLayout.VERTICAL
+            card.setPadding(dp(16), dp(16), dp(16), dp(16))
+            card.background = roundedCard(colorCard, colorAccent)
+
+            val cardTitle = TextView(this)
+            cardTitle.text = "Datos del dispositivo"
+            cardTitle.setTextColor(colorAccent)
+            cardTitle.textSize = 18f
+            cardTitle.setTypeface(Typeface.DEFAULT_BOLD)
+            card.addView(cardTitle, lp(marginBottom = 8))
+
+            val versionText = TextView(this)
+            versionText.text = "Versión de Android (Build.VERSION.RELEASE): …"
+            versionText.setTextColor(colorWhite)
+            versionText.textSize = 15f
+            txtAndroidVersion = versionText
+            card.addView(versionText, lp(marginBottom = 4))
+
+            val modelText = TextView(this)
+            modelText.text = "Modelo (Build.MODEL): …"
+            modelText.setTextColor(colorWhite)
+            modelText.textSize = 15f
+            txtDeviceModel = modelText
+            card.addView(modelText, lp(marginBottom = 12))
+
+            val shareBtn = styledButton("Compartir Diagnóstico")
+            shareBtn.setOnClickListener { shareDiagnostic() }
+            card.addView(shareBtn, lp())
+
+            content.addView(card)
+
+            // Texto de privacidad con enlace.
             val msg = TextView(this)
             msg.movementMethod = LinkMovementMethod.getInstance()
             val html = "BlueSky no recopila ni comparte datos personales. " +
@@ -975,10 +978,12 @@ class MainActivity : Activity() {
             msg.text = Html.fromHtml(html)
             msg.setTextColor(colorWhite)
             msg.textSize = 15f
-            msg.setPadding(dp(16), dp(16), dp(16), dp(16))
+            msg.setPadding(0, dp(16), 0, 0)
+            content.addView(msg)
+
             val dialog = AlertDialog.Builder(this)
                 .setTitle("Información y privacidad")
-                .setView(msg)
+                .setView(content)
                 .setPositiveButton("Abrir enlace") { _, _ ->
                     try {
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
