@@ -16,9 +16,13 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.net.Uri
+import android.text.Html
+import android.text.method.LinkMovementMethod
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.CompoundButton
@@ -70,6 +74,8 @@ class MainActivity : Activity() {
     private var bondedContainer: LinearLayout? = null
     private var intrusionsContainer: LinearLayout? = null
     private var shareButton: Button? = null
+    private var clearIntrusionsButton: Button? = null
+    private var refreshBondedButton: Button? = null
 
     // ---- SharedPreferences (whitelist + historial + estado del escudo) ------
     private fun prefs(): SharedPreferences =
@@ -431,15 +437,14 @@ class MainActivity : Activity() {
                 // Permiso faltante: no leer dispositivos; ofrecer concederlo.
                 addNoteTo(
                     container,
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-                        "Falta permiso BLUETOOTH_CONNECT. Concédelo para ver los dispositivos vinculados."
-                    else
-                        "Falta permiso BLUETOOTH. Concédelo para ver los dispositivos vinculados."
+                    "Se necesita el permiso de Bluetooth para ver los dispositivos vinculados."
                 )
+                // Botón sólido principal: conceder permiso.
                 val grant = styledButton("Conceder permiso Bluetooth")
                 grant.setOnClickListener { requestBluetoothPermissions() }
                 container.addView(grant, lp(marginTop = 8))
                 txtBondedStatus?.text = "Sin permiso para leer dispositivos vinculados."
+                refreshBondedButton?.visibility = View.GONE
                 return
             }
 
@@ -447,6 +452,7 @@ class MainActivity : Activity() {
             if (devices.isEmpty()) {
                 addNoteTo(container, "No hay dispositivos vinculados (bondedDevices vacío).")
                 txtBondedStatus?.text = "0 dispositivos vinculados."
+                refreshBondedButton?.visibility = View.VISIBLE
                 return
             }
 
@@ -462,6 +468,7 @@ class MainActivity : Activity() {
                 row.orientation = LinearLayout.HORIZONTAL
                 row.gravity = Gravity.CENTER_VERTICAL
 
+                // Checkbox: añadir/quitar de dispositivos de confianza.
                 val check = CheckBox(this)
                 check.text = "$name\n$address"
                 check.setTextColor(colorWhite)
@@ -472,20 +479,49 @@ class MainActivity : Activity() {
                         try {
                             setWhitelisted(address, isChecked)
                             toast(
-                                if (isChecked) "Añadido a whitelist: $name"
-                                else "Quitado de whitelist: $name"
+                                if (isChecked) "Añadido a dispositivos de confianza: $name"
+                                else "Quitado de dispositivos de confianza: $name"
                             )
                         } catch (t: Throwable) {}
                     }
                 )
-
-                row.addView(
-                    check,
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    )
+                val checkLp = LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
                 )
+                checkLp.weight = 1f
+                row.addView(check, checkLp)
+
+                // Botón junto a cada dispositivo: desvincular / eliminar de la lista.
+                val unbindBtn = Button(this)
+                unbindBtn.text = "Desvincular"
+                unbindBtn.setTextColor(colorWhite)
+                unbindBtn.textSize = 12f
+                unbindBtn.isAllCaps = false
+                unbindBtn.setTypeface(Typeface.DEFAULT_BOLD)
+                val unbindBg = GradientDrawable()
+                unbindBg.shape = GradientDrawable.RECTANGLE
+                unbindBg.setColor(Color.parseColor("#0C4A6E"))
+                unbindBg.cornerRadius = dp(6).toFloat()
+                unbindBg.setStroke(dp(1), colorAccent)
+                unbindBtn.background = unbindBg
+                unbindBtn.setPadding(dp(8), dp(4), dp(8), dp(4))
+                unbindBtn.setOnClickListener {
+                    try {
+                        val removed = try { device.removeBond() } catch (t: Throwable) { false }
+                        setWhitelisted(address, false)
+                        toast(
+                            if (removed) "Dispositivo desvinculado: $name"
+                            else "Eliminado de dispositivos de confianza: $name"
+                        )
+                        refreshBondedDevices()
+                    } catch (t: Throwable) {
+                        setWhitelisted(address, false)
+                        toast("Eliminado de dispositivos de confianza: $name")
+                        refreshBondedDevices()
+                    }
+                }
+                row.addView(unbindBtn, lp(width = ViewGroup.LayoutParams.WRAP_CONTENT))
                 container.addView(row, lp(marginTop = 6))
             }
         } catch (t: Throwable) {
@@ -524,6 +560,7 @@ class MainActivity : Activity() {
 
     private fun refreshIntrusions() {
         val container = intrusionsContainer ?: return
+        updateClearButtonState()
         try {
             container.removeAllViews()
             val entries = readIntrusions()
@@ -610,6 +647,14 @@ class MainActivity : Activity() {
         column.setBackgroundColor(colorBg)
         column.setPadding(dp(16), dp(16), dp(16), dp(24))
 
+        // Respetar márgenes del sistema (barra de estado / muesca) para la barra superior.
+        try {
+            scroll.setOnApplyWindowInsetsListener { _, insets ->
+                column.setPadding(dp(16), insets.systemWindowInsetTop, dp(16), dp(24))
+                insets
+            }
+        } catch (t: Throwable) {}
+
         scroll.addView(
             column,
             ViewGroup.LayoutParams(
@@ -618,14 +663,41 @@ class MainActivity : Activity() {
             )
         )
 
-        // Título
-        val title = TextView(this)
-        title.text = "BlueSky"
-        title.setTextColor(colorAccent)
-        title.textSize = 28f
-        title.setTypeface(Typeface.DEFAULT_BOLD)
-        title.gravity = Gravity.CENTER
-        column.addView(title, lp(marginBottom = 4))
+        // Barra superior (TopAppBar) con nombre de la app y botón de info.
+        val topBar = LinearLayout(this)
+        topBar.orientation = LinearLayout.HORIZONTAL
+        topBar.setBackgroundColor(colorBg)
+        topBar.gravity = Gravity.CENTER_VERTICAL
+        topBar.setPadding(dp(16), 0, dp(16), 0)
+
+        val topTitle = TextView(this)
+        topTitle.text = "BlueSky"
+        topTitle.setTextColor(colorAccent)
+        topTitle.textSize = 20f
+        topTitle.setTypeface(Typeface.DEFAULT_BOLD)
+        topBar.addView(
+            topTitle,
+            LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { weight = 1f }
+        )
+
+        val infoBtn = Button(this)
+        infoBtn.text = "i"
+        infoBtn.setTextColor(colorWhite)
+        infoBtn.textSize = 18f
+        infoBtn.isAllCaps = false
+        infoBtn.setTypeface(Typeface.DEFAULT_BOLD)
+        val infoBg = GradientDrawable()
+        infoBg.shape = GradientDrawable.OVAL
+        infoBg.setColor(colorCard)
+        infoBtn.background = infoBg
+        infoBtn.setPadding(dp(8), dp(0), dp(8), dp(0))
+        infoBtn.setOnClickListener { showPrivacyDialog() }
+        topBar.addView(infoBtn, lp(width = dp(36), height = dp(36)))
+
+        column.addView(topBar, lp(marginBottom = 12))
 
         val subtitle = TextView(this)
         subtitle.text = "Escudo defensivo Bluetooth • com.bluesky.android"
@@ -707,7 +779,7 @@ class MainActivity : Activity() {
         column.addView(shieldCard, lp(marginTop = 8, marginBottom = 8))
 
         // ---- Dispositivos vinculados -> whitelist ------------------------
-        column.addView(sectionHeader("Dispositivos vinculados (whitelist)"), lp(marginTop = 12))
+        column.addView(sectionHeader("Dispositivos vinculados (dispositivos de confianza)"), lp(marginTop = 12))
 
         val bondedCard = LinearLayout(this)
         bondedCard.orientation = LinearLayout.VERTICAL
@@ -716,7 +788,7 @@ class MainActivity : Activity() {
 
         val bondedHeader = TextView(this)
         bondedHeader.text =
-            "Dispositivos vinculados por Bluetooth. Marca los que quieres guardar en la whitelist del escudo."
+            "Dispositivos vinculados por Bluetooth. Marca los que quieres guardar como dispositivos de confianza."
         bondedHeader.setTextColor(colorMuted)
         bondedHeader.textSize = 13f
         bondedCard.addView(bondedHeader, lp(marginBottom = 8))
@@ -733,6 +805,8 @@ class MainActivity : Activity() {
             requestBluetoothPermissions()
             refreshBondedDevices()
         }
+        refreshBondedButton = refreshBtn
+        // Su visibilidad se ajusta en refreshBondedDevices según el permiso.
         bondedCard.addView(refreshBtn, lp(marginBottom = 8))
 
         val bondedList = LinearLayout(this)
@@ -764,6 +838,8 @@ class MainActivity : Activity() {
 
         val clearBtn = styledButton("Limpiar historial de intrusos")
         clearBtn.setOnClickListener { clearIntrusions() }
+        clearIntrusionsButton = clearBtn
+        updateClearButtonState()
         intrusionCard.addView(clearBtn, lp())
 
         column.addView(intrusionCard, lp(marginTop = 8, marginBottom = 8))
@@ -855,7 +931,67 @@ class MainActivity : Activity() {
         } catch (t: Throwable) {}
     }
 
+    // Botón 'Limpiar historial': plomo (desactivado) con 0 eventos, azul activo con 1+.
+    private fun updateClearButtonState() {
+        val btn = clearIntrusionsButton ?: return
+        val hasEvents = readIntrusions().isNotEmpty()
+        btn.isEnabled = hasEvents
+        if (hasEvents) {
+            // Azul activo.
+            val bg = GradientDrawable()
+            bg.shape = GradientDrawable.RECTANGLE
+            bg.setColor(Color.parseColor("#0C4A6E"))
+            bg.cornerRadius = dp(10).toFloat()
+            bg.setStroke(dp(1), colorAccent)
+            btn.background = bg
+            btn.setTextColor(colorWhite)
+        } else {
+            // Plomo / gris deshabilitado.
+            val bg = GradientDrawable()
+            bg.shape = GradientDrawable.RECTANGLE
+            bg.setColor(Color.parseColor("#475569"))
+            bg.cornerRadius = dp(10).toFloat()
+            bg.setStroke(dp(1), colorMuted)
+            btn.background = bg
+            btn.setTextColor(colorMuted)
+        }
+    }
+
+    // Diálogo de información con enlace a la Política de Privacidad.
+    private fun showPrivacyDialog() {
+        try {
+            if (isFinishing) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && isDestroyed) return
+            val url = PRIVACY_URL
+            val msg = TextView(this)
+            msg.movementMethod = LinkMovementMethod.getInstance()
+            val html = "BlueSky no recopila ni comparte datos personales. " +
+                "Todo el diagnóstico y el historial se guardan solo en este dispositivo.<br><br>" +
+                "<a href=\"$url\">Política de Privacidad</a>"
+            msg.text = Html.fromHtml(html)
+            msg.setTextColor(colorWhite)
+            msg.textSize = 15f
+            msg.setPadding(dp(16), dp(16), dp(16), dp(16))
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("Información y privacidad")
+                .setView(msg)
+                .setPositiveButton("Abrir enlace") { _, _ ->
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                        startActivity(intent)
+                    } catch (t: Throwable) {
+                        toast("No se pudo abrir el enlace.")
+                    }
+                }
+                .setNegativeButton("Cerrar") { _, _ -> }
+                .create()
+            dialog.show()
+        } catch (t: Throwable) {}
+    }
+
     companion object {
         private const val REQ_BLUETOOTH_PERMISSIONS = 1001
+        // URL de la Política de Privacidad (ajustar cuando se publique).
+        const val PRIVACY_URL = "https://fredysilvagean12-dot.github.io/bluesky/privacy.html"
     }
 }

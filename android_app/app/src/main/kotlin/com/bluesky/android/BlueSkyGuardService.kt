@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -78,6 +79,11 @@ class BlueSkyGuardService : Service() {
         } catch (t: Throwable) {
             // ignorar: si el canal falla, igual intentaremos startForeground
         }
+        try {
+            createIntrusionNotificationChannel()
+        } catch (t: Throwable) {
+            // ignorar: las notificaciones de intruso se intentarán al igual
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -141,10 +147,66 @@ class BlueSkyGuardService : Service() {
         return Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("BlueSky Guard activo")
             .setContentText(contentText)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            // Ícono de la app en la barra de estado (no un ícono genérico del sistema).
+            .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .build()
+    }
+
+    // Canal de notificaciones de intrusos: importancia alta -> heads-up en la
+    // parte superior de la pantalla, con sonido y vibración del sistema según
+    // el perfil de volumen del usuario (sonido, vibración o silencio).
+    private fun createIntrusionNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        try {
+            val channel = NotificationChannel(
+                INTRUSION_CHANNEL_ID,
+                "BlueSky Intrusos",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Notificaciones de dispositivos Bluetooth detectados"
+                enableLights(true)
+                enableVibration(true)
+                setShowBadge(false)
+            }
+            val mgr = getSystemService(NotificationManager::class.java)
+            mgr?.createNotificationChannel(channel)
+        } catch (t: Throwable) {
+            // ignorar
+        }
+    }
+
+    // Lanza una notificación heads-up indicando qué dispositivo intenta
+    // conectarse / ha sido detectado, usando sonido y vibración predeterminados
+    // del sistema según el perfil de volumen actual del usuario.
+    private fun showIntrusionNotification(context: Context, name: String, address: String, action: String) {
+        try {
+            createIntrusionNotificationChannel()
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pending = PendingIntent.getActivity(
+                context,
+                INTRUSION_NOTIFICATION_ID,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val builder = Notification.Builder(context, INTRUSION_CHANNEL_ID)
+                .setContentTitle("Dispositivo Bluetooth detectado")
+                .setContentText("$name ($address): $action")
+                .setSubText("No está en dispositivos de confianza")
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setAutoCancel(true)
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setDefaults(Notification.DEFAULT_SOUND or Notification.DEFAULT_VIBRATE)
+                .setContentIntent(pending)
+            val mgr = context.getSystemService(NotificationManager::class.java)
+            mgr?.notify(INTRUSION_NOTIFICATION_ID, builder.build())
+        } catch (t: Throwable) {
+            // ignorar: no debe tumbar el servicio
+        }
     }
 
     // =====================================================================
@@ -215,7 +277,8 @@ class BlueSkyGuardService : Service() {
 
         val shownName = if (name.isBlank()) "Dispositivo desconocido" else name
         val shownAddr = if (address.isBlank()) "?" else address
-        recordIntrusion(context, "$time - $shownName ($shownAddr): $action - no está en la whitelist")
+        recordIntrusion(context, "$time - $shownName ($shownAddr): $action - no está en dispositivos de confianza")
+        showIntrusionNotification(context, shownName, shownAddr, action)
     }
 
     // =====================================================================
@@ -274,6 +337,9 @@ class BlueSkyGuardService : Service() {
         // Notificación
         private const val CHANNEL_ID = "bluesky_guard"
         private const val NOTIFICATION_ID = 1001
+        // Canal y id para notificaciones heads-up de intrusos.
+        private const val INTRUSION_CHANNEL_ID = "bluesky_intrusion"
+        private const val INTRUSION_NOTIFICATION_ID = 1002
 
         // SharedPreferences (compartidas con MainActivity)
         const val PREFS_NAME = "bluesky_prefs"
