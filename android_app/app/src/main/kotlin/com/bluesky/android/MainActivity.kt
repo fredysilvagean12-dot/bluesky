@@ -760,6 +760,24 @@ class MainActivity : Activity() {
 
         column.addView(intrusionCard, lp(marginTop = 8, marginBottom = 8))
 
+        // Botón temporal discreto para probar el envío de fallos a Supabase.
+        val testCrashBtn = Button(this)
+        testCrashBtn.text = "Simular fallo (Prueba)"
+        testCrashBtn.setTextColor(colorMuted)
+        testCrashBtn.textSize = 13f
+        testCrashBtn.isAllCaps = false
+        val testCrashBg = GradientDrawable()
+        testCrashBg.shape = GradientDrawable.RECTANGLE
+        testCrashBg.setColor(Color.TRANSPARENT)
+        testCrashBg.cornerRadius = dp(8).toFloat()
+        testCrashBg.setStroke(dp(1), Color.parseColor("#334155"))
+        testCrashBtn.background = testCrashBg
+        testCrashBtn.setPadding(dp(12), dp(8), dp(12), dp(8))
+        testCrashBtn.setOnClickListener {
+            throw RuntimeException("Prueba de reporte de fallo BlueSky")
+        }
+        column.addView(testCrashBtn, lp(marginTop = 16))
+
         return scroll
     }
 
