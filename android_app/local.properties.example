@@ -1,0 +1,10 @@
+# Plantilla para configuración local de Android SDK y credenciales de Supabase.
+# Copia o completa `local.properties` en esta carpeta (android_app/).
+# `local.properties` está en .gitignore y NUNCA debe subirse al repositorio.
+
+# Ruta al Android SDK local:
+# sdk.dir=/ruta/a/android-sdk
+
+# Credenciales públicas de Supabase (URL del proyecto y anon/publishable key):
+SUPABASE_URL=https://TU_PROYECTO.supabase.co
+SUPABASE_ANON_KEY=TU_SUPABASE_ANON_KEY

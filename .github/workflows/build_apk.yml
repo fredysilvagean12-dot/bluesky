@@ -33,6 +33,9 @@ jobs:
           wrapper-validation-action-input: DISABLED
 
       - name: Build debug APK with Gradle
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: gradle assembleDebug
 
       - name: Rename APK to BlueSky.apk

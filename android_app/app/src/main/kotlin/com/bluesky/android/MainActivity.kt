@@ -49,11 +49,10 @@ import android.widget.Toast
  *    try-catch Y antes se verifica que la app tiene permiso:
  *    - Android 12+ (API 31+): BLUETOOTH_CONNECT
  *    - Android 10-11 (API 29-30): BLUETOOTH
- * 4. Se muestra el diálogo inicial pidiendo permiso para leer
- *    Build.VERSION.RELEASE y Build.MODEL; la tarjeta con esos datos; el botón
- *    "Compartir Diagnóstico"; el interruptor grande del escudo BlueSky; la
- *    lista de dispositivos vinculados para guardar en whitelist; y el
- *    historial de intrusos.
+ * 4. Al iniciar se muestran directamente la pantalla principal ("Escudo BlueSky"),
+ *    la lista de dispositivos vinculados para guardar en whitelist, el historial
+ *    de intrusos, y se mantiene la lógica del diagnóstico local y del botón
+ *    "Compartir Diagnóstico".
  */
 class MainActivity : Activity() {
 
@@ -157,7 +156,7 @@ class MainActivity : Activity() {
     }
 
     // =====================================================================
-    // Arranque seguro: diálogo inicial + refresco (todo en try-catch)
+    // Arranque seguro: lectura local + refresco (todo en try-catch)
     // =====================================================================
     private fun safeStartup() {
         try {
@@ -166,55 +165,10 @@ class MainActivity : Activity() {
         } catch (t: Throwable) {
             // seguir igualmente
         }
+        try { readAndShowBuildInfo() } catch (t: Throwable) {}
+        try { refreshBondedDevices() } catch (t: Throwable) {}
         try { refreshIntrusions() } catch (t: Throwable) {}
         try { refreshShieldState() } catch (t: Throwable) {}
-        try { showInitialPermissionDialog() } catch (t: Throwable) {}
-    }
-
-    // =====================================================================
-    // Diálogo inicial: pide permiso para leer Build.VERSION.RELEASE y Build.MODEL
-    // =====================================================================
-    private fun showInitialPermissionDialog() {
-        try {
-            if (isFinishing) return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && isDestroyed) return
-
-            val dialog = AlertDialog.Builder(this)
-                .setTitle("Permiso de diagnóstico BlueSky")
-                .setMessage(
-                    "BlueSky necesita tu permiso para leer datos básicos del dispositivo:\n\n" +
-                        "• Build.VERSION.RELEASE (versión de Android)\n" +
-                        "• Build.MODEL (modelo del dispositivo)\n\n" +
-                        "Estos datos se usan solo para generar el diagnóstico local y el botón " +
-                        "\"Compartir Diagnóstico\". No requieren permisos del sistema, pero pedimos " +
-                        "tu autorización antes de leerlos."
-                )
-                .setCancelable(false)
-                .setPositiveButton("Permitir") { _, _ ->
-                    try {
-                        readAndShowBuildInfo()
-                        requestBluetoothPermissions()
-                        refreshBondedDevices()
-                        refreshIntrusions()
-                    } catch (t: Throwable) {
-                        // nunca propagar
-                    }
-                }
-                .setNegativeButton("Denegar") { _, _ ->
-                    try {
-                        showBuildInfoUnknown()
-                        refreshIntrusions()
-                    } catch (t: Throwable) {
-                        // nunca propagar
-                    }
-                }
-                .create()
-
-            dialog.show()
-        } catch (t: Throwable) {
-            // Si el diálogo falla, la UI ya está dibujada y no hay Bluetooth aún.
-            try { readAndShowBuildInfo() } catch (t2: Throwable) {}
-        }
     }
 
     // =====================================================================
@@ -238,11 +192,6 @@ class MainActivity : Activity() {
         txtAndroidVersion?.text =
             "Versión de Android (Build.VERSION.RELEASE): $versionRelease"
         txtDeviceModel?.text = "Modelo (Build.MODEL): $model"
-    }
-
-    private fun showBuildInfoUnknown() {
-        txtAndroidVersion?.text = "Versión de Android (Build.VERSION.RELEASE): —"
-        txtDeviceModel?.text = "Modelo (Build.MODEL): —"
     }
 
     // =====================================================================

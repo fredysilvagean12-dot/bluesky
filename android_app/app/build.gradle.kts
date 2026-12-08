@@ -15,6 +15,28 @@ if (keystorePropertiesFile.exists()) {
 }
 val hasReleaseSigning = keystorePropertiesFile.exists()
 
+// Configuración de Supabase: lee android_app/local.properties o variables de entorno.
+// Plantilla en android_app/local.properties.example (local.properties está en .gitignore).
+val localPropertiesFile = rootProject.file("local.properties")
+val localProperties = Properties()
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.inputStream().use { localProperties.load(it) }
+}
+
+fun resolveConfigValue(key: String, defaultValue: String): String {
+    val fromLocal = localProperties.getProperty(key)?.trim()
+    if (!fromLocal.isNullOrEmpty()) return fromLocal
+    val fromEnv = System.getenv(key)?.trim()
+    if (!fromEnv.isNullOrEmpty()) return fromEnv
+    return defaultValue
+}
+
+fun escapeBuildConfigString(value: String): String =
+    value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+val supabaseUrl = resolveConfigValue("SUPABASE_URL", "https://TU_PROYECTO.supabase.co")
+val supabaseAnonKey = resolveConfigValue("SUPABASE_ANON_KEY", "TU_SUPABASE_ANON_KEY")
+
 android {
     namespace = "com.bluesky.android"
     compileSdk = 34
@@ -25,6 +47,9 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+
+        buildConfigField("String", "SUPABASE_URL", "\"${escapeBuildConfigString(supabaseUrl)}\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"${escapeBuildConfigString(supabaseAnonKey)}\"")
     }
 
     signingConfigs {
@@ -58,6 +83,7 @@ android {
 
     buildFeatures {
         compose = false
+        buildConfig = true
     }
 }
 

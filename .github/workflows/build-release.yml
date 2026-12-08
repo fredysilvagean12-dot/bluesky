@@ -5,6 +5,8 @@
 #   KEY_ALIAS        -> alias de la clave dentro del keystore
 #   KEY_PASSWORD     -> contraseña de la clave (key password)
 #   STORE_PASSWORD   -> contraseña del keystore (store password)
+#   SUPABASE_URL     -> (opcional) URL del proyecto Supabase para crash reporting
+#   SUPABASE_ANON_KEY -> (opcional) anon key de Supabase para crash reporting
 #
 # Disparadores:
 #   - Manual: pestaña Actions > "Build release (.aab + .apk)" > Run workflow
@@ -80,6 +82,9 @@ jobs:
 
       # ---------- Compilación (Gradle instalado en el runner; sin wrapper) ----------
       - name: Compilar .aab + .apk release firmados
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: gradle --no-daemon --stacktrace clean bundleRelease assembleRelease
 
       - name: Limpiar credenciales temporales
