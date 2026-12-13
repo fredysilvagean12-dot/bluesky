@@ -11,7 +11,7 @@
   - Existe el interruptor "Activar escudo BlueSky" y es un `Switch`.
   - No existe el botón "Simular fallo (Prueba)".
   - Siguen presentes los demás botones: "Actualizar dispositivos vinculados", "Limpiar historial de intrusos" y el botón de información "i".
-- Se añadieron dependencias de prueba (JUnit 4.13.2, Robolectric 4.11.1) y `includeAndroidResources = true` a `build.gradle.kts`.
+- Se añadieron dependencias de prueba (JUnit 4.13.2, Robolectric 4.11.1) y `isIncludeAndroidResources = true` a `build.gradle.kts`.
 - Se añadió el paso `gradle test` al workflow `.github/workflows/build_apk.yml` para ejecutar las pruebas en CI antes de empaquetar el APK.
 - Los workflows de GitHub Actions ya generan los dos artefactos descargables requeridos:
   1. APK (`.github/workflows/build_apk.yml` → artefacto `BlueSky.apk`)
