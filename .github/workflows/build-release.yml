@@ -22,6 +22,7 @@ name: Build release (.aab + .apk)
 on:
   workflow_dispatch:
   push:
+    branches: [ master ]
     tags:
       - 'v*'
 
