@@ -1,0 +1,82 @@
+name: Build Android App (APK + AAB)
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Compilar APK (debug) + AAB (release firmado)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Instalar Android SDK (API 34)
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: 34
+          build-tools: "34.0.0"
+
+      - name: Generar wrapper de Gradle (si no existe)
+        run: |
+          if [ ! -f gradlew ]; then gradle wrapper; fi
+
+      - name: Cache del wrapper y dependencias de Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper/dists
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-${{ hashFiles('**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}-
+
+      - name: Generar keystore de firma para release (CI)
+        run: |
+          keytool -genkeypair -v \
+            -keystore /tmp/bluesky-release.keystore \
+            -alias bluesky-release \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass bluesky_ci_storepass \
+            -keypass bluesky_ci_keypass \
+            -dname "CN=BlueSky CI, O=BlueSky, C=US" \
+            -noprompt
+
+      - name: Crear key.properties para firma de release
+        run: |
+          cat > key.properties <<'EOF'
+          storePassword=bluesky_ci_storepass
+          keyPassword=bluesky_ci_keypass
+          keyAlias=bluesky-release
+          storeFile=/tmp/bluesky-release.keystore
+          EOF
+
+      - name: Compilar APK (debug)
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Compilar AAB (release, firmado)
+        run: ./gradlew bundleRelease --no-daemon
+
+      - name: Subir APK como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluesky-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Subir AAB como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluesky-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
