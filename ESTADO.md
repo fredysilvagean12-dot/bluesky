@@ -25,7 +25,12 @@
 - `.github/workflows/build-release.yml` — inyección de credenciales Supabase (cambio previo ya presente en el árbol).
 - `android_app/app/src/main/kotlin/com/bluesky/android/CrashReporter.kt` — mejoras de logging y manejo de errores (cambio previo ya presente en el árbol).
 
+## Última actualización (2026-12-13)
+- Se integró la rama remota (`git pull --rebase origin master`) y se hizo `git push origin master` (commit `3b01d90`).
+- GitHub Actions verificado en verde:
+  - `Build BlueSky APK` (run 49139279900) → pruebas JUnit + Robolectric y APK debug OK.
+  - `Build release (.aab + .apk)` (run 49139279883) → AAB + APK release OK.
+
 ## Siguiente paso exacto
-1. Hacer `git add -A`, `git commit` y `git push origin master`.
-2. Verificar en GitHub Actions (pestaña Actions) que el workflow `Build BlueSky APK` compile el APK y que las pruebas `gradle test` pasen (estado verde).
+Nada pendiente: el repositorio está limpio, subido a `origin/master` y la CI en verde. Los artefactos APK/AAB se descargan desde la pestaña Actions de GitHub.
 3. Si falla, leer el error con `gh run view --log-failed`, corregir los archivos, volver a hacer `git push` y repetir hasta que el APK y el AAB compilen con éxito (estado verde).
