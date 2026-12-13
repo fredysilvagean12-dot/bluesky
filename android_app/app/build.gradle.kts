@@ -24,6 +24,8 @@ if (localPropertiesFile.exists()) {
 }
 
 fun resolveConfigValue(key: String, defaultValue: String): String {
+    val fromProp = (project.findProperty(key) as String?)?.trim()
+    if (!fromProp.isNullOrEmpty()) return fromProp
     val fromLocal = localProperties.getProperty(key)?.trim()
     if (!fromLocal.isNullOrEmpty()) return fromLocal
     val fromEnv = System.getenv(key)?.trim()
@@ -34,8 +36,15 @@ fun resolveConfigValue(key: String, defaultValue: String): String {
 fun escapeBuildConfigString(value: String): String =
     value.replace("\\", "\\\\").replace("\"", "\\\"")
 
-val supabaseUrl = resolveConfigValue("SUPABASE_URL", "https://TU_PROYECTO.supabase.co")
-val supabaseAnonKey = resolveConfigValue("SUPABASE_ANON_KEY", "TU_SUPABASE_ANON_KEY")
+val placeholderSupabaseUrl = "https://TU_PROYECTO.supabase.co"
+val placeholderSupabaseAnonKey = "TU_SUPABASE_ANON_KEY"
+val supabaseUrl = resolveConfigValue("SUPABASE_URL", placeholderSupabaseUrl)
+val supabaseAnonKey = resolveConfigValue("SUPABASE_ANON_KEY", placeholderSupabaseAnonKey)
+
+println(
+    "BlueSky BuildConfig -> SUPABASE_URL configurada: ${supabaseUrl.isNotBlank() && supabaseUrl != placeholderSupabaseUrl}, " +
+        "SUPABASE_ANON_KEY configurada: ${supabaseAnonKey.isNotBlank() && supabaseAnonKey != placeholderSupabaseAnonKey}"
+)
 
 android {
     namespace = "com.bluesky.android"
@@ -85,8 +94,16 @@ android {
         compose = false
         buildConfig = true
     }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+        }
+    }
 }
 
 dependencies {
-    // No AndroidX, Compose, Material3, ni otras dependencias externas.
+    // No AndroidX, Compose, Material3, ni otras dependencias externas en código de producción.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.11.1")
 }

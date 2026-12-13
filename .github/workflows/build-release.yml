@@ -81,6 +81,18 @@ jobs:
             "$STORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > key.properties
 
       # ---------- Compilación (Gradle instalado en el runner; sin wrapper) ----------
+      - name: Verificar e inyectar credenciales de Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::warning::SUPABASE_URL o SUPABASE_ANON_KEY están vacíos en GitHub Secrets; BuildConfig usará placeholders."
+          else
+            echo "Credenciales Supabase detectadas (URL len=${#SUPABASE_URL}, KEY len=${#SUPABASE_ANON_KEY})."
+            printf 'SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\n' "$SUPABASE_URL" "$SUPABASE_ANON_KEY" > local.properties
+          fi
+
       - name: Compilar .aab + .apk release firmados
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -89,7 +101,7 @@ jobs:
 
       - name: Limpiar credenciales temporales
         if: always()
-        run: rm -f keystore.jks key.properties keystore.base64
+        run: rm -f keystore.jks key.properties keystore.base64 local.properties
 
       # ---------- Artifacts ----------
       - name: Subir Android App Bundle (.aab) como artifact

@@ -32,11 +32,33 @@ jobs:
           validate-wrappers: false
           wrapper-validation-action-input: DISABLED
 
-      - name: Build debug APK with Gradle
+      - name: Verificar e inyectar credenciales de Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::warning::SUPABASE_URL o SUPABASE_ANON_KEY están vacíos en GitHub Secrets; BuildConfig usará placeholders."
+          else
+            echo "Credenciales Supabase detectadas (URL len=${#SUPABASE_URL}, KEY len=${#SUPABASE_ANON_KEY})."
+            printf 'SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\n' "$SUPABASE_URL" "$SUPABASE_ANON_KEY" > local.properties
+          fi
+
+      - name: Ejecutar pruebas automatizadas (JUnit + Robolectric)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: gradle test
+
+      - name: Build debug APK con Gradle
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: gradle assembleDebug
+
+      - name: Limpiar local.properties temporal
+        if: always()
+        run: rm -f local.properties
 
       - name: Rename APK to BlueSky.apk
         run: cp app/build/outputs/apk/debug/app-debug.apk BlueSky.apk

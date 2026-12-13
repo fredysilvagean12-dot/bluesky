@@ -3,6 +3,7 @@ package com.bluesky.android
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -23,6 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object CrashReporter {
 
+    private const val TAG = "BlueSkyCrashReporter"
     private const val CRASH_FILE_NAME = "pending_crash_report.json"
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 10_000
@@ -31,6 +33,8 @@ object CrashReporter {
 
     private val installed = AtomicBoolean(false)
     private val sending = AtomicBoolean(false)
+
+    private data class HttpResult(val statusCode: Int, val body: String)
 
     /**
      * Instala el manejador global de excepciones no controladas una sola vez.
@@ -44,8 +48,8 @@ object CrashReporter {
         val crashHandler = Thread.UncaughtExceptionHandler { thread, throwable ->
             try {
                 writeCrashReport(appContext, throwable)
-            } catch (_: Throwable) {
-                // Nunca impedir la delegación al handler del sistema.
+            } catch (t: Throwable) {
+                Log.e(TAG, "No se pudo guardar el reporte de fallo local: ${t.message}", t)
             } finally {
                 if (previousHandler != null) {
                     previousHandler.uncaughtException(thread, throwable)
@@ -54,6 +58,7 @@ object CrashReporter {
         }
 
         Thread.setDefaultUncaughtExceptionHandler(crashHandler)
+        Log.d(TAG, "CrashReporter instalado correctamente.")
     }
 
     /**
@@ -62,11 +67,22 @@ object CrashReporter {
     fun sendPendingCrashAsync(context: Context) {
         val appContext = context.applicationContext ?: context
         val crashFile = File(appContext.filesDir, CRASH_FILE_NAME)
-        if (!crashFile.exists()) return
+        if (!crashFile.exists()) {
+            Log.d(TAG, "No hay reportes de fallo pendientes por enviar.")
+            return
+        }
 
         val supabaseUrl = BuildConfig.SUPABASE_URL.trim()
         val supabaseAnonKey = BuildConfig.SUPABASE_ANON_KEY.trim()
-        if (!hasValidCredentials(supabaseUrl, supabaseAnonKey)) return
+        if (!hasValidCredentials(supabaseUrl, supabaseAnonKey)) {
+            Log.e(
+                TAG,
+                "No se puede enviar el fallo pendiente: credenciales de Supabase vacías o con placeholder en BuildConfig " +
+                    "(urlEmpty=${supabaseUrl.isBlank()}, keyEmpty=${supabaseAnonKey.isBlank()}, " +
+                    "urlPlaceholder=${supabaseUrl == PLACEHOLDER_URL}, keyPlaceholder=${supabaseAnonKey == PLACEHOLDER_KEY})."
+            )
+            return
+        }
 
         if (!sending.compareAndSet(false, true)) return
 
@@ -75,21 +91,36 @@ object CrashReporter {
                 try {
                     val payload = try {
                         crashFile.readText(Charsets.UTF_8)
-                    } catch (_: Throwable) {
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "Error leyendo el reporte de fallo local: ${t.message}", t)
                         ""
                     }
 
                     if (payload.isBlank()) {
+                        Log.e(TAG, "El archivo de reporte local estaba vacío; se eliminará.")
                         crashFile.delete()
                         return@Thread
                     }
 
                     val endpoint = "${supabaseUrl.trimEnd('/')}/rest/v1/app_crashes"
-                    val statusCode = postJson(endpoint, supabaseAnonKey, payload)
-                    if (statusCode in 200..299) {
+                    Log.d(TAG, "Enviando reporte de fallo pendiente a Supabase: $endpoint")
+
+                    val result = postJson(endpoint, supabaseAnonKey, payload)
+                    if (result.statusCode in 200..299) {
+                        Log.d(
+                            TAG,
+                            "Reporte de fallo enviado a Supabase con éxito. Código HTTP: ${result.statusCode}"
+                        )
                         crashFile.delete()
+                    } else {
+                        Log.e(
+                            TAG,
+                            "Error al enviar reporte de fallo a Supabase. Código HTTP: ${result.statusCode}, " +
+                                "respuesta: ${result.body}"
+                        )
                     }
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    Log.e(TAG, "Fallo de red o excepción al enviar reporte a Supabase: ${t.message}", t)
                     // Conservar el archivo local para reintentar en el próximo inicio.
                 } finally {
                     sending.set(false)
@@ -104,6 +135,8 @@ object CrashReporter {
         val model = Build.MODEL?.trim().orEmpty()
         val deviceModel = "$manufacturer $model".trim().ifEmpty { "unknown" }
 
+        // Columnas exactas de la tabla public.app_crashes en Supabase:
+        // android_version, device_model, app_version, error_message, stack_trace
         val json = JSONObject().apply {
             put("android_version", Build.VERSION.RELEASE ?: "unknown")
             put("device_model", deviceModel)
@@ -114,6 +147,7 @@ object CrashReporter {
 
         val crashFile = File(context.filesDir, CRASH_FILE_NAME)
         crashFile.writeText(json.toString(), Charsets.UTF_8)
+        Log.e(TAG, "Fallo crítico guardado localmente en ${crashFile.absolutePath}", throwable)
     }
 
     private fun resolveAppVersion(context: Context): String {
@@ -141,7 +175,7 @@ object CrashReporter {
         return true
     }
 
-    private fun postJson(endpoint: String, anonKey: String, jsonBody: String): Int {
+    private fun postJson(endpoint: String, anonKey: String, jsonBody: String): HttpResult {
         var connection: HttpURLConnection? = null
         return try {
             val bodyBytes = jsonBody.toByteArray(Charsets.UTF_8)
@@ -162,7 +196,14 @@ object CrashReporter {
                 out.flush()
             }
 
-            connection.responseCode
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = try {
+                stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            } catch (_: Throwable) {
+                ""
+            }
+            HttpResult(code, body)
         } finally {
             connection?.disconnect()
         }
