@@ -18,5 +18,11 @@
 - `android_app/app/src/test/java/com/bluesky/android/BlueSkyGuardServiceTest.kt` — pruebas nuevas (nuevo).
 - `README.md`, `REPORTE_PROYECTO.md`, `ESTADO.md` — documentación y estado.
 
+## Verificación en la nube (CI en verde)
+- Commit `db2c5c7` subido a `origin/master`.
+- `Build BlueSky APK` (run `52443417633`) → **success**: `testDebugUnitTest`, `testReleaseUnitTest` (JUnit + Robolectric, incluidas las pruebas new) y APK debug; artefacto `BlueSky.apk`.
+- `Build release (.aab + .apk)` (run `52443417509`) → **success**: artefactos `bluesky-release-aab` y `bluesky-release-apk`.
+- No se compiló localmente en Termux.
+
 ## Siguiente paso exacto
-Hacer `git add . && git commit && git push origin master`, supervisar los dos workflows en GitHub Actions (`gh run watch` / `gh run view --log-failed`) hasta confirmar en verde **APK** (`build_apk.yml`) y **AAB + APK release** (`build-release.yml`). Si algún paso falla, corregir, volver a hacer push y repetir hasta estado verde.
+Nada pendiente: descargar `BlueSky.apk` o los artefactos release desde la pestaña Actions de GitHub e instalar en el dispositivo; activar el escudo y conceder permisos Bluetooth y Notificaciones para recibir los avisos de intrusos.
