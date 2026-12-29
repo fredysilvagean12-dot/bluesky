@@ -54,6 +54,9 @@ Además de la CLI para Termux, el repositorio incluye una **app Android nativa**
 - Los secretos de firma (`KEYSTORE_BASE64`, `KEY_ALIAS`, `KEY_PASSWORD`, `STORE_PASSWORD`) se configuran en GitHub Secrets y **nunca** se suben al repositorio. Ver `DEPLOY.md`.
 
 ### Cambios en esta versión
+0. **Nuevo logo:** glifo **Bluetooth + candadito en color celeste (`#38BDF8`)** sobre fondo oscuro (`#0F172A`), tanto en el icono de la app (`ic_launcher_foreground.xml` / `ic_launcher_background.xml`) como en el icono monocromo de las notificaciones (`ic_stat_bluesky.xml`).
+0. **Notificación por cada intruso:** el servicio escucha `ACL_CONNECTED`, `PAIRING_REQUEST`, `BOND_STATE_CHANGED` (en estado `BOND_BONDING`) y `FOUND`; cada dispositivo no autorizado genera una notificación **heads-up independiente** (ID único + tag por dirección, sin sobrescribir avisos anteriores) y se solicita `POST_NOTIFICATIONS` en Android 13+. Se aplica una ventana anti-duplicados de 15 s por dispositivo+acción para no inundar al usuario.
+0. **Eficiencia:** el servicio es 100% basado en eventos (sin escaneos activos ni sondeos periódicos), crea los canales de notificación una sola vez, usa `android.text.format.DateFormat` (formateador cacheado), deduplica eventos con `ConcurrentHashMap` acotada y evita refrescos duplicados al iniciar la pantalla; además respeta safe area superior e inferior.
 1. Mensaje de permiso Bluetooth amigable, sin nombres técnicos (`BLUETOOTH_CONNECT` / `BLUETOOTH`).
 2. "whitelist" renombrado a **"dispositivos de confianza"** en toda la interfaz.
 3. Barra superior (TopAppBar) con nombre de la app y botón de info con enlace a la Política de Privacidad, respetando WindowInsets.

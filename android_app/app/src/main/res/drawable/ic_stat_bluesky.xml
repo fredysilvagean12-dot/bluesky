@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icono monocromo blanco para la barra de estado (requerido por Notification.Builder.setSmallIcon) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- Bluetooth -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M9,4 L9,20 M9,4 L16,9.5 L9,14 M9,14 L16,19 L9,20"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.8" />
+
+    <!-- Candadito -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M15,15 L15,13.5 A2,2 0 0,1 19,13.5 L19,15"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M14,15 L20,15 A1,1 0 0,1 21,16 L21,21 A1,1 0 0,1 20,22 L14,22 A1,1 0 0,1 13,21 L13,16 A1,1 0 0,1 14,15 Z" />
+</vector>

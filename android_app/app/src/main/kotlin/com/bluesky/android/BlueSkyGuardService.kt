@@ -18,42 +18,34 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import java.text.SimpleDateFormat
+import android.text.format.DateFormat
 import java.util.Date
-import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * BlueSkyGuardService
  *
- * Servicio en primer plano (foreground service) que mantiene la protección
- * Bluetooth de BlueSky activa mientras la app está en ejecución.
+ * Servicio en primer plano (foreground service) ligero y basado en eventos:
+ * no realiza escaneos activos ni sondeos periódicos (cero consumo extra de
+ * batería), solo escucha los broadcasts del sistema Bluetooth mientras el
+ * escudo está activo y emite una notificación por cada intruso.
  *
- * Paquete: com.bluesky.android (igual que MainActivity y el namespace del
- * AndroidManifest). Compatible con Android 10 (API 29) y superiores.
- *
- * En Android 10+ no se puede iniciar un foreground service sin un canal de
- * notificación (API 26+); en Android 14 (API 34) además se exige declarar el
- * `foregroundServiceType`. Aquí se usa `connectedDevice`, adecuado para un
- * servicio de vigilancia Bluetooth, y se pasa el tipo explícitamente a
- * `startForeground`.
+ * Compatible con Android 10 (API 29) y superiores.
  *
  * Robustez / nunca congelarse:
- * - `startForeground`, la creación del canal y el registro de receivers van
- *   dentro de try-catch. Si Android 14 exige un permiso Bluetooth de runtime
- *   (BLUETOOTH_CONNECT) que no está concedido, se captura SecurityException y
- *   el servicio se detiene limpiamente en vez de crashear.
- * - CUALQUIER acceso a BluetoothAdapter va dentro de try-catch Y antes se
- *   verifica que la app tiene permiso:
- *     * Android 12+ (API 31+): BLUETOOTH_CONNECT
- *     * Android 10-11 (API 29-30): BLUETOOTH
- * - La lectura de dispositivos (p.ej. bondedDevices) se hace siempre en
- *   try-catch y con permiso verificado previamente (ver MainActivity).
+ * - `startForeground`, la creación de canales y el registro de receivers van
+ *   dentro de try-catch. Si Android 14 exige BLUETOOTH_CONNECT y no está
+ *   concedido, se captura SecurityException y el servicio se detiene limpiamente.
+ * - CUALQUIER acceso a BluetoothAdapter o a datos del dispositivo va dentro de
+ *   try-catch y tras verificar permiso (BLUETOOTH_CONNECT en API 31+,
+ *   BLUETOOTH en API 29-30).
  *
- * Historial de intrusos:
- * - Mientras el escudo está activo, se escuchan eventos Bluetooth
- *   (ACL_CONNECTED / FOUND). Cualquier dispositivo que no esté en la
- *   whitelist (SharedPreferences) genera una entrada en el historial de
- *   intrusos, que MainActivity muestra. Todo en try-catch.
+ * Notificaciones de intrusos:
+ * - Escucha ACL_CONNECTED, PAIRING_REQUEST, BOND_STATE_CHANGED (BOND_BONDING) y
+ *   FOUND. Cualquier dispositivo fuera de la whitelist genera una entrada en el
+ *   historial y una notificación heads-up con sonido/vibración, con ID único
+ *   para que un aviso no sobrescriba los anteriores.
  */
 class BlueSkyGuardService : Service() {
 
@@ -74,30 +66,16 @@ class BlueSkyGuardService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        try {
-            createNotificationChannel()
-        } catch (t: Throwable) {
-            // ignorar: si el canal falla, igual intentaremos startForeground
-        }
-        try {
-            createIntrusionNotificationChannel()
-        } catch (t: Throwable) {
-            // ignorar: las notificaciones de intruso se intentarán al igual
-        }
+        try { createNotificationChannel() } catch (t: Throwable) { /* ignorar */ }
+        try { createIntrusionNotificationChannel() } catch (t: Throwable) { /* ignorar */ }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Verificar Bluetooth sin leer dispositivos, todo en try-catch.
         val btOk = try { isBluetoothEnabledSafe(this) } catch (t: Throwable) { false }
-
-        // startForeground siempre en try-catch (SecurityException en Android 14
-        // si falta BLUETOOTH_CONNECT; ForegroundServiceStartNotAllowedException…)
         safeStartForeground(
             if (btOk) "Vigilando el entorno Bluetooth" else "Bluetooth desactivado"
         )
-
         registerBluetoothReceiver()
-
         // Si el sistema mata el proceso, intenta recrear el servicio.
         return START_STICKY
     }
@@ -108,7 +86,7 @@ class BlueSkyGuardService : Service() {
     }
 
     // =====================================================================
-    // Foreground service seguro
+    // Foreground service seguro y canal único (creado una sola vez)
     // =====================================================================
     private fun safeStartForeground(contentText: String) {
         try {
@@ -133,90 +111,89 @@ class BlueSkyGuardService : Service() {
         val channel = NotificationChannel(
             CHANNEL_ID,
             "BlueSky Guard",
-            NotificationManager.IMPORTANCE_LOW
+            NotificationManager.IMPORTANCE_MIN
         ).apply {
             description = "Estado de la protección Bluetooth de BlueSky"
             setShowBadge(false)
         }
-
-        val manager = getSystemService(NotificationManager::class.java)
-        manager?.createNotificationChannel(channel)
+        getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
     }
 
     private fun buildNotification(contentText: String): Notification {
         return Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("BlueSky Guard activo")
             .setContentText(contentText)
-            // Ícono de la app en la barra de estado (no un ícono genérico del sistema).
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_bluesky)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .build()
     }
 
-    // Canal de notificaciones de intrusos: importancia alta -> heads-up en la
-    // parte superior de la pantalla, con sonido y vibración del sistema según
-    // el perfil de volumen del usuario (sonido, vibración o silencio).
+    /** Canal de importancia alta -> heads-up con sonido/vibración del perfil del usuario. */
     private fun createIntrusionNotificationChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        try {
-            val channel = NotificationChannel(
-                INTRUSION_CHANNEL_ID,
-                "BlueSky Intrusos",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Notificaciones de dispositivos Bluetooth detectados"
-                enableLights(true)
-                enableVibration(true)
-                setShowBadge(false)
-            }
-            val mgr = getSystemService(NotificationManager::class.java)
-            mgr?.createNotificationChannel(channel)
-        } catch (t: Throwable) {
-            // ignorar
+        val channel = NotificationChannel(
+            INTRUSION_CHANNEL_ID,
+            "BlueSky Intrusos",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Avisos de dispositivos Bluetooth no autorizados"
+            enableLights(true)
+            enableVibration(true)
+            setShowBadge(false)
         }
+        getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
     }
 
-    // Lanza una notificación heads-up indicando qué dispositivo intenta
-    // conectarse / ha sido detectado, usando sonido y vibración predeterminados
-    // del sistema según el perfil de volumen actual del usuario.
-    private fun showIntrusionNotification(context: Context, name: String, address: String, action: String) {
+    /**
+     * Notificación independiente por intruso (ID incremental + tag por dirección)
+     * para que un aviso no sobrescriba los anteriores.
+     */
+    private fun showIntrusionNotification(
+        context: Context,
+        name: String,
+        address: String,
+        action: String
+    ) {
         try {
-            createIntrusionNotificationChannel()
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             val pending = PendingIntent.getActivity(
                 context,
-                INTRUSION_NOTIFICATION_ID,
+                INTRUSION_REQUEST_CODE,
                 openIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val builder = Notification.Builder(context, INTRUSION_CHANNEL_ID)
-                .setContentTitle("Dispositivo Bluetooth detectado")
+                .setContentTitle("Intruso Bluetooth detectado")
                 .setContentText("$name ($address): $action")
                 .setSubText("No está en dispositivos de confianza")
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_bluesky)
                 .setAutoCancel(true)
                 .setPriority(Notification.PRIORITY_HIGH)
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setDefaults(Notification.DEFAULT_SOUND or Notification.DEFAULT_VIBRATE)
                 .setContentIntent(pending)
             val mgr = context.getSystemService(NotificationManager::class.java)
-            mgr?.notify(INTRUSION_NOTIFICATION_ID, builder.build())
+            val id = notificationSeq.incrementAndGet()
+            val tag = "$INTRUSION_TAG_PREFIX$address"
+            mgr?.notify(tag, id, builder.build())
         } catch (t: Throwable) {
             // ignorar: no debe tumbar el servicio
         }
     }
 
     // =====================================================================
-    // Receiver Bluetooth -> historial de intrusos (todo en try-catch)
+    // Receiver Bluetooth -> historial + notificación (todo en try-catch)
     // =====================================================================
     private fun registerBluetoothReceiver() {
         if (receiverRegistered) return
         try {
             val filter = IntentFilter()
             filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            filter.addAction(BluetoothDevice.ACTION_PAIRING_REQUEST)
+            filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
             filter.addAction(BluetoothDevice.ACTION_FOUND)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -243,37 +220,51 @@ class BlueSkyGuardService : Service() {
 
     private fun handleBluetoothEvent(context: Context, intent: Intent) {
         val device: BluetoothDevice? = try {
+            @Suppress("DEPRECATION")
             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE) as? BluetoothDevice
         } catch (t: Throwable) { null }
         if (device == null) return
 
-        // Verificar permiso ANTES de leer datos del dispositivo; leerlos
-        // siempre dentro de try-catch. Requiere BLUETOOTH_CONNECT (Android 12+)
-        // o BLUETOOTH (Android 10-11).
+        // Verificar permiso ANTES de leer datos del dispositivo.
         if (!hasBluetoothPermission(context)) return
 
-        val address = try { device.address ?: "" } catch (t: Throwable) { "" }
-        val name = try { device.name ?: "Dispositivo desconocido" } catch (t: Throwable) {
-            "Dispositivo desconocido"
-        }
-
         val prefs = prefs(context)
-
         // Solo registrar intrusos con el escudo activado.
         val shieldOn = try { prefs.getBoolean(KEY_SHIELD_ACTIVE, false) } catch (t: Throwable) { false }
         if (!shieldOn) return
 
+        val action = when (intent.action) {
+            BluetoothDevice.ACTION_ACL_CONNECTED -> "intento de conexión Bluetooth"
+            BluetoothDevice.ACTION_PAIRING_REQUEST -> "intento de emparejamiento Bluetooth"
+            BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
+                val state = try {
+                    intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
+                } catch (t: Throwable) { -1 }
+                if (state != BluetoothDevice.BOND_BONDING) return
+                "intento de vinculación Bluetooth"
+            }
+            BluetoothDevice.ACTION_FOUND -> "dispositivo detectado"
+            else -> return
+        }
+
+        val address = try { device.address ?: "" } catch (t: Throwable) { "" }
         // Dispositivos en la whitelist no son intrusos.
         if (address.isNotBlank() && isWhitelisted(prefs, address)) return
 
-        val action = when (intent.action) {
-            BluetoothDevice.ACTION_ACL_CONNECTED -> "conexión Bluetooth"
-            BluetoothDevice.ACTION_FOUND -> "dispositivo detectado"
-            else -> "evento Bluetooth"
+        // Avisar una sola vez por evento repetido del mismo dispositivo en una
+        // ventana corta: evita inundar notificaciones sin perder intentos reales.
+        val now = System.currentTimeMillis()
+        val dedupeKey = "$address|$action"
+        val last = lastAlertAt[dedupeKey] ?: 0L
+        if (now - last < ALERT_COOLDOWN_MS) return
+        lastAlertAt[dedupeKey] = now
+        // Limitar el mapa para no crecer sin límite.
+        if (lastAlertAt.size > MAX_DEDUPE_KEYS) lastAlertAt.clear()
+
+        val name = try { device.name ?: "Dispositivo desconocido" } catch (t: Throwable) {
+            "Dispositivo desconocido"
         }
-        val time = try {
-            SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-        } catch (t: Throwable) { "" }
+        val time = try { DateFormat.format("HH:mm:ss", Date()).toString() } catch (t: Throwable) { "" }
 
         val shownName = if (name.isBlank()) "Dispositivo desconocido" else name
         val shownAddr = if (address.isBlank()) "?" else address
@@ -287,7 +278,6 @@ class BlueSkyGuardService : Service() {
     private fun safeBluetoothAdapter(context: Context): BluetoothAdapter? {
         if (!hasBluetoothPermission(context)) return null
         return try {
-            // acceso a BluetoothAdapter dentro de try-catch
             val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
             manager?.adapter
         } catch (t: Throwable) {
@@ -334,12 +324,18 @@ class BlueSkyGuardService : Service() {
     }
 
     companion object {
-        // Notificación
+        // Notificación de estado del servicio
         private const val CHANNEL_ID = "bluesky_guard"
         private const val NOTIFICATION_ID = 1001
-        // Canal y id para notificaciones heads-up de intrusos.
+        // Notificaciones heads-up de intrusos
         private const val INTRUSION_CHANNEL_ID = "bluesky_intrusion"
-        private const val INTRUSION_NOTIFICATION_ID = 1002
+        private const val INTRUSION_TAG_PREFIX = "bluesky_intrusion_"
+        private const val INTRUSION_REQUEST_CODE = 1002
+        private const val ALERT_COOLDOWN_MS = 15_000L
+        private const val MAX_DEDUPE_KEYS = 64
+
+        private val notificationSeq = AtomicInteger(1002)
+        private val lastAlertAt = ConcurrentHashMap<String, Long>()
 
         // SharedPreferences (compartidas con MainActivity)
         const val PREFS_NAME = "bluesky_prefs"

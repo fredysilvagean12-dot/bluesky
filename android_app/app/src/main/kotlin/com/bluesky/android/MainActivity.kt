@@ -76,6 +76,9 @@ class MainActivity : Activity() {
     private var clearIntrusionsButton: Button? = null
     private var refreshBondedButton: Button? = null
 
+    // Evita refrescar dos veces la primera vez (safeStartup + onResume).
+    private var firstResume = true
+
     // ---- SharedPreferences (whitelist + historial + estado del escudo) ------
     private fun prefs(): SharedPreferences =
         getSharedPreferences(BlueSkyGuardService.PREFS_NAME, MODE_PRIVATE)
@@ -150,6 +153,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // safeStartup ya refresca en el primer arranque; evitar trabajo duplicado.
+        if (firstResume) {
+            firstResume = false
+            return
+        }
         // Refrescar sin riesgo: siempre en try-catch.
         try { refreshBondedDevices() } catch (t: Throwable) {}
         try { refreshIntrusions() } catch (t: Throwable) {}
@@ -215,27 +223,36 @@ class MainActivity : Activity() {
 
     private fun requestBluetoothPermissions() {
         try {
+            val needed = mutableListOf<String>()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                // Android 12+: permiso de runtime BLUETOOTH_CONNECT
-                val needed = mutableListOf<String>()
+                // Android 12+: permisos de runtime para conectarse y recibir avisos de escaneo.
                 if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
                     != PackageManager.PERMISSION_GRANTED
                 ) {
                     needed.add(Manifest.permission.BLUETOOTH_CONNECT)
                 }
-                if (needed.isNotEmpty()) {
-                    requestPermissions(needed.toTypedArray(), REQ_BLUETOOTH_PERMISSIONS)
+                if (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN)
+                    != PackageManager.PERMISSION_GRANTED
+                ) {
+                    needed.add(Manifest.permission.BLUETOOTH_SCAN)
                 }
             } else {
                 // Android 10-11: BLUETOOTH (normal, pero se verifica/solicita)
                 if (checkSelfPermission(Manifest.permission.BLUETOOTH)
                     != PackageManager.PERMISSION_GRANTED
                 ) {
-                    requestPermissions(
-                        arrayOf(Manifest.permission.BLUETOOTH),
-                        REQ_BLUETOOTH_PERMISSIONS
-                    )
+                    needed.add(Manifest.permission.BLUETOOTH)
                 }
+            }
+            // Android 13+: sin este permiso el sistema bloquea las notificaciones de intrusos.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                needed.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (needed.isNotEmpty()) {
+                requestPermissions(needed.toTypedArray(), REQ_BLUETOOTH_PERMISSIONS)
             }
         } catch (t: Throwable) {
             // si no se puede pedir el permiso, simplemente no leemos dispositivos
@@ -600,10 +617,12 @@ class MainActivity : Activity() {
         column.setBackgroundColor(colorBg)
         column.setPadding(dp(16), dp(16), dp(16), dp(64))
 
-        // Respetar márgenes del sistema (barra de estado / muesca) para la barra superior.
+        // Respetar safe area superior e inferior (barra de estado y navegación).
         try {
             scroll.setOnApplyWindowInsetsListener { _, insets ->
-                column.setPadding(dp(16), insets.systemWindowInsetTop, dp(16), dp(64))
+                val top = insets.systemWindowInsetTop
+                val bottom = maxOf(dp(64), insets.systemWindowInsetBottom + dp(16))
+                column.setPadding(dp(16), top, dp(16), bottom)
                 insets
             }
         } catch (t: Throwable) {}

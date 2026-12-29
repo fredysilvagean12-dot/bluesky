@@ -1,36 +1,22 @@
 # ESTADO.md — Proyecto BlueSky (Android nativo, Kotlin)
 
 ## Lo completado
-- Se buscó el texto exacto "Simular fallo (Prueba)" y "Activar escudo BlueSky" en todo el proyecto.
-- Se encontró la pantalla principal en `android_app/app/src/main/kotlin/com/bluesky/android/MainActivity.kt`.
-- Se eliminó por completo el botón "Simular fallo (Prueba)" y su función asociada (el `onClickListener` que lanzaba `RuntimeException("Prueba de reporte de fallo BlueSky")`).
-- Se verificó con búsqueda de texto que no queden referencias al botón eliminado ni a sus textos asociados (`testCrashBtn`, "Simular fallo", "Prueba de reporte de fallo").
-- Se identificó que el proyecto es una **app Android nativa en Kotlin** (paquete `com.bluesky.android`, `compileSdk=34`, `minSdk=29`), sin dependencias externas de producción (no AndroidX, ni Compose).
-- Se creó una prueba automatizada (`android_app/app/src/test/java/com/bluesky/android/MainActivityTest.kt`) con JUnit 4 + Robolectric que verifica:
-  - La pantalla principal carga sin errores.
-  - Existe el interruptor "Activar escudo BlueSky" y es un `Switch`.
-  - No existe el botón "Simular fallo (Prueba)".
-  - Siguen presentes los demás botones: "Actualizar dispositivos vinculados", "Limpiar historial de intrusos" y el botón de información "i".
-- Se añadieron dependencias de prueba (JUnit 4.13.2, Robolectric 4.11.1) y `isIncludeAndroidResources = true` a `build.gradle.kts`.
-- Se añadió el paso `gradle test` al workflow `.github/workflows/build_apk.yml` para ejecutar las pruebas en CI antes de empaquetar el APK.
-- Los workflows de GitHub Actions ya generan los dos artefactos descargables requeridos:
-  1. APK (`.github/workflows/build_apk.yml` → artefacto `BlueSky.apk`)
-  2. AAB + APK firmado release (`.github/workflows/build-release.yml` → `.aab` y `.apk`, con publicación en GitHub Releases al hacer tag `v*`)
+- **Logo cambiado** a Bluetooth + candadito en color celeste (`#38BDF8`) sobre fondo oscuro (`#0F172A`): `ic_launcher_foreground.xml`, `ic_launcher_background.xml` y nuevo icono monocromo `ic_stat_bluesky.xml` para las notificaciones.
+- **Notificaciones de intrusos mejoradas** en `BlueSkyGuardService.kt`: se detectan `ACTION_ACL_CONNECTED`, `ACTION_PAIRING_REQUEST`, `ACTION_BOND_STATE_CHANGED` (BOND_BONDING) y `ACTION_FOUND`; cada intruso genera una notificación heads-up independiente (ID incremental + tag por dirección) en lugar de sobrescribir la anterior; canales creados una sola vez; anti-duplicados de 15 s por dispositivo+acción.
+- **Eficiencia mejorada**: servicio 100% basado en eventos (sin escaneo activo ni temporizadores), `android.text.format.DateFormat` cacheado, `ConcurrentHashMap` acotada, sin refresco duplicado en el primer arranque de `MainActivity`, y safe area superior/inferior respetada con WindowInsets.
+- **Permisos**: `MainActivity.requestBluetoothPermissions()` solicita `BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN` (API 31+) y `POST_NOTIFICATIONS` (API 33+) para que los avisos se muestren realmente.
+- **Validación previa sin compilar localmente**: XML bien formado (5 archivos), llaves/paréntesis equilibrados en Kotlin, referencias `R.drawable.*` verificadas.
+- **Pruebas**: nueva `BlueSkyGuardServiceTest.kt` (recursos del logo + límite de 100 intrusos) junto a `MainActivityTest.kt`.
+- Documentación actualizada en `README.md` y `REPORTE_PROYECTO.md`.
 
 ## Archivos modificados
-- `android_app/app/src/main/kotlin/com/bluesky/android/MainActivity.kt` — se eliminó el botón "Simular fallo (Prueba)" y su listener.
-- `android_app/app/build.gradle.kts` — se agregaron `testOptions` (`includeAndroidResources`) y dependencias de prueba (JUnit 4 + Robolectric).
-- `android_app/app/src/test/java/com/bluesky/android/MainActivityTest.kt` — nuevo test automatizado.
-- `.github/workflows/build_apk.yml` — se agregó el paso `gradle test` antes de `assembleDebug`.
-- `.github/workflows/build-release.yml` — inyección de credenciales Supabase (cambio previo ya presente en el árbol).
-- `android_app/app/src/main/kotlin/com/bluesky/android/CrashReporter.kt` — mejoras de logging y manejo de errores (cambio previo ya presente en el árbol).
-
-## Última actualización (2026-12-13)
-- Se integró la rama remota (`git pull --rebase origin master`) y se hizo `git push origin master` (commit `3b01d90`).
-- GitHub Actions verificado en verde:
-  - `Build BlueSky APK` (run 49139279900) → pruebas JUnit + Robolectric y APK debug OK.
-  - `Build release (.aab + .apk)` (run 49139279883) → AAB + APK release OK.
+- `android_app/app/src/main/res/drawable/ic_launcher_foreground.xml` — glifo Bluetooth + candado celeste.
+- `android_app/app/src/main/res/drawable/ic_launcher_background.xml` — fondo oscuro `#0F172A`.
+- `android_app/app/src/main/res/drawable/ic_stat_bluesky.xml` — icono monocromo de notificaciones (nuevo).
+- `android_app/app/src/main/kotlin/com/bluesky/android/BlueSkyGuardService.kt` — detección de intentos de conexión/emparejamiento, notificaciones únicas y optimizaciones.
+- `android_app/app/src/main/kotlin/com/bluesky/android/MainActivity.kt` — solicitud de permisos de notificaciones/escaneo, evitar refresco duplicado, safe area inferior.
+- `android_app/app/src/test/java/com/bluesky/android/BlueSkyGuardServiceTest.kt` — pruebas nuevas (nuevo).
+- `README.md`, `REPORTE_PROYECTO.md`, `ESTADO.md` — documentación y estado.
 
 ## Siguiente paso exacto
-Nada pendiente: el repositorio está limpio, subido a `origin/master` y la CI en verde. Los artefactos APK/AAB se descargan desde la pestaña Actions de GitHub.
-3. Si falla, leer el error con `gh run view --log-failed`, corregir los archivos, volver a hacer `git push` y repetir hasta que el APK y el AAB compilen con éxito (estado verde).
+Hacer `git add . && git commit && git push origin master`, supervisar los dos workflows en GitHub Actions (`gh run watch` / `gh run view --log-failed`) hasta confirmar en verde **APK** (`build_apk.yml`) y **AAB + APK release** (`build-release.yml`). Si algún paso falla, corregir, volver a hacer push y repetir hasta estado verde.
